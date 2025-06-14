@@ -1,0 +1,155 @@
+
+Convo 1
+==================
+Date: 13/6/2025, 10:16:55 am
+
+User said:
+----------
+No transcription available.
+
+NLU Output:
+-----------
+{
+  "intent": "unknown",
+  "entities": {}
+}
+
+Bot Reply:
+----------
+You haven't provided any information.  To help you, please tell me what you'd like to do or ask.
+
+-----------------------------------------------
+
+Convo 2
+==================
+Date: 13/6/2025, 10:17:13 am
+
+User said:
+----------
+I want to book the tickets from Delhi to London
+
+NLU Output:
+-----------
+{
+  "intent": "book_tickets",
+  "entities": {
+    "source": "Delhi",
+    "destination": "London"
+  }
+}
+
+Bot Reply:
+----------
+Okay, I understand you want to book tickets from Delhi to London.  To help me find the best options for you, I still need some more information:
+
+* **When would you like to travel?** (Please specify dates or a date range)
+* **How many passengers?** (Adults, children, infants?)
+* **Do you have any preferences?** (e.g., specific airlines, preferred travel time, non-stop flights, economy/business/first class)
+
+
+Once I have this information, I can help you find flight options and provide links to sites where you can book.  I cannot directly book the tickets for you.
+
+-----------------------------------------------
+
+Convo 3
+==================
+Date: 13/6/2025, 10:17:40 am
+
+User said:
+----------
+I want to travel on
+
+NLU Output:
+-----------
+{
+  "intent": "travel",
+  "entities": {}
+}
+
+Bot Reply:
+----------
+"I want to travel on..." is incomplete.  To help you, please tell me:
+
+* **What date(s) or date range?** (e.g., "October 27th", "between November 10th and 17th")
+* **Where are you traveling to and from?** (e.g., "from London to Paris", "to New York City")
+* **What mode of transportation?** (e.g., "plane", "train", "car")
+
+The more detail you provide, the better I can assist you.
+
+-----------------------------------------------
+
+Convo 4
+==================
+Date: 13/6/2025, 11:33:53 am
+
+User said:
+----------
+hello hello
+
+NLU Output:
+-----------
+{
+  "intent": "greeting",
+  "entities": {}
+}
+
+Bot Reply:
+----------
+Assistant: Hello there!
+
+-----------------------------------------------
+
+Convo 5
+==================
+Date: 13/6/2025, 11:34:09 am
+
+User said:
+----------
+can you book a ticket for me
+
+NLU Output:
+-----------
+{
+  "intent": "book_ticket",
+  "entities": {}
+}
+
+Bot Reply:
+----------
+Okay, I can help you with that.  To book a ticket for you, I need some more information.  Please tell me:
+
+* **What kind of ticket?** (e.g., movie, plane, train, concert, event)
+* **Where to?** (e.g., city, venue, destination)
+* **When?** (e.g., date, time)
+* **How many tickets?**
+* **Any preferences?** (e.g., seating, class of travel)
+
+
+Once I have this information, I can assist you further.
+
+-----------------------------------------------
+
+Convo 6
+==================
+Date: 13/6/2025, 11:42:22 am
+
+User said:
+----------
+hello baby girl can you book a ticket for me
+
+NLU Output:
+-----------
+{
+  "intent": "book_ticket",
+  "entities": {}
+}
+
+Bot Reply:
+----------
+The user's intent is clear (book_ticket), but the entities are missing.  To fulfill the request, we need more information.  A follow-up question is necessary.  Here's an example:
+
+**Follow-up question:**
+
+"Okay, I can help with that.  To book your ticket, I need some information.  Could you tell me where you'd like to travel to and from, and your preferred travel dates?"
+
+-----------------------------------------------

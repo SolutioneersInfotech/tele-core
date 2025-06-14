@@ -1,0 +1,8 @@
+# Node dependencies
+node_modules
+
+# Environment variables
+.env
+
+# Google Cloud service account key
+striped-device-456606-s4-d08d63972d53.json
