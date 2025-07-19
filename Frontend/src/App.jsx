@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react'
 import RecordButton from './pages/RecordButton';
 
 import './App.css'
+import WhatsAppContactsPage from './pages/contact';
 
 function App() {
   const [count, setCount] = useState(0)
@@ -17,7 +18,7 @@ function App() {
 
   return (
     <>
-      <div>
+      {/* <div>
         <RecordButton /><div className="card">
   <button onClick={() => setCount((count) => count + 1)}>
     count is {count}
@@ -28,12 +29,11 @@ function App() {
   <p>
     🔌 Backend Message: <strong>{message || 'Loading...'}</strong>
   </p>
-
-  {/* 🎙️ Record Button Here */}
  
 </div>
-
-      </div>
+      </div> */}
+      <WhatsAppContactsPage/>
+      
     </>
   )
 }

@@ -41,6 +41,7 @@ ${reply || 'No reply generated.'}
 
 // 🔊 Main STT handler
 const handleAudioUpload = async (req, res) => {
+  console.log('📥 Audio file received:', req.body);
   try {
     const finalFilename = req.file.filename;
     const finalPath = path.join(uploadsDir, finalFilename);
