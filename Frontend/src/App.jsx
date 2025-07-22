@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import RecordButton from './pages/RecordButton';
+import WhatsAppContactsPage from './pages/contact.jsx';
 import './App.css';
 
 function App() {
@@ -80,6 +81,7 @@ function App() {
   return (
     <div>
       <RecordButton ref={recordButtonRef} sendAudio={sendAudio} />
+      <WhatsAppContactsPage/>
 
       <div className="card">
         <button onClick={() => setCount((count) => count + 1)}>
