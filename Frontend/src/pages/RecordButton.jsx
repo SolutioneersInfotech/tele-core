@@ -1,85 +1,147 @@
-import React, { useRef, useState } from "react";
+import React, {
+  useRef,
+  useState,
+  useImperativeHandle,
+  forwardRef
+} from "react";
 
-const RecordButton = () => {
+const RecordButton = forwardRef(({ sendAudio }, ref) => {
   const [recording, setRecording] = useState(false);
   const [status, setStatus] = useState('');
-  const [transcript, setTranscript] = useState('');
-  const [botReply, setBotReply] = useState('');
+  const [conversationEnded, setConversationEnded] = useState(false);
 
   const mediaRecorderRef = useRef(null);
   const audioChunks = useRef([]);
+  const silenceTimer = useRef(null);
+  const audioContextRef = useRef(null);
+  const analyserRef = useRef(null);
+  const sourceRef = useRef(null);
+  const micStreamRef = useRef(null);
+
+  const SILENCE_THRESHOLD = 0.01;
+  const SILENCE_DURATION = 1000;
+
+  const detectSilence = () => {
+    if (conversationEnded) return;
+
+    const buffer = new Uint8Array(analyserRef.current.fftSize);
+    analyserRef.current.getByteTimeDomainData(buffer);
+
+    const volume = buffer.reduce((sum, val) => {
+      const norm = (val - 128) / 128;
+      return sum + norm * norm;
+    }, 0) / buffer.length;
+
+    if (volume < SILENCE_THRESHOLD) {
+      if (!silenceTimer.current) {
+        silenceTimer.current = setTimeout(() => {
+          stopRecording();
+        }, SILENCE_DURATION);
+      }
+    } else {
+      clearTimeout(silenceTimer.current);
+      silenceTimer.current = null;
+    }
+
+    requestAnimationFrame(detectSilence);
+  };
 
   const startRecording = async () => {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    mediaRecorderRef.current = new MediaRecorder(stream);
+    if (conversationEnded) return;
 
-    audioChunks.current = [];
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      micStreamRef.current = stream;
 
-    mediaRecorderRef.current.ondataavailable = (e) => {
-      audioChunks.current.push(e.data);
-    };
+      audioContextRef.current = new (window.AudioContext || window.webkitAudioContext)();
+      sourceRef.current = audioContextRef.current.createMediaStreamSource(stream);
+      analyserRef.current = audioContextRef.current.createAnalyser();
+      analyserRef.current.fftSize = 2048;
+      sourceRef.current.connect(analyserRef.current);
 
-    mediaRecorderRef.current.onstop = async () => {
-      const blob = new Blob(audioChunks.current, { type: "audio/webm" }); // Use webm for consistency
-      const formData = new FormData();
-      formData.append("audio", blob, "recording.webm");
+      detectSilence();
 
-      try {
-        setStatus('Uploading audio...');
-        const response = await fetch("http://localhost:5000/api/audio", {
-          method: "POST",
-          body: formData,
-        });
+      mediaRecorderRef.current = new MediaRecorder(stream);
+      audioChunks.current = [];
 
-        if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+      mediaRecorderRef.current.ondataavailable = (e) => {
+        audioChunks.current.push(e.data);
+      };
 
-        const data = await response.json();
-        console.log("✅ Server Response:", data);
+      mediaRecorderRef.current.onstop = async () => {
+        const blob = new Blob(audioChunks.current, { type: "audio/webm" });
 
-        setTranscript(data.transcription);
-        setBotReply(data.reply);
-        setStatus('Audio processed! Playing reply...');
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const base64Audio = reader.result.split(',')[1];
+          sendAudio(base64Audio);
+        };
+        reader.readAsDataURL(blob);
 
-        if (data.audioBase64) {
-          const audio = new Audio(`data:audio/mp3;base64,${data.audioBase64}`);
-          audio.play();
-        } else {
-          setStatus('Bot reply ready, but no audio found.');
-        }
-      } catch (error) {
-        console.error('❌ Error uploading audio:', error);
-        setStatus('Error processing audio. Please try again.');
-      } finally {
+        setStatus("⏳ Bot replying...");
         audioChunks.current = [];
-      }
-    };
 
-    mediaRecorderRef.current.start();
-    setRecording(true);
-    setStatus('Recording...');
+        if (audioContextRef.current) {
+          audioContextRef.current.close();
+        }
+
+        clearTimeout(silenceTimer.current);
+      };
+
+      mediaRecorderRef.current.start();
+      setRecording(true);
+      setStatus("🎙️ Listening...");
+    } catch (err) {
+      console.error("❌ Mic error:", err);
+      setStatus("Mic access error.");
+    }
   };
 
   const stopRecording = () => {
-    mediaRecorderRef.current.stop();
-    setRecording(false);
-    setStatus('Processing...');
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
+      mediaRecorderRef.current.stop();
+      setRecording(false);
+      setStatus("Processing...");
+    }
   };
+
+  const endConversation = () => {
+    setConversationEnded(true);
+    setStatus("🛑 Conversation ended.");
+
+    stopRecording();
+
+    // Stop media stream tracks
+    if (micStreamRef.current) {
+      micStreamRef.current.getTracks().forEach(track => track.stop());
+    }
+
+    if (audioContextRef.current) {
+      audioContextRef.current.close();
+    }
+
+    clearTimeout(silenceTimer.current);
+  };
+
+  // Allow parent to restart
+  useImperativeHandle(ref, () => ({
+    startRecording,
+    endConversation
+  }));
 
   return (
     <div className="p-4">
-      <button onClick={recording ? stopRecording : startRecording}>
-        {recording ? "Stop Recording" : "Start Recording"}
+      <button onClick={startRecording} disabled={recording || conversationEnded}>
+        {recording ? "Listening..." : "Start Conversation"}
+      </button>
+
+      <button onClick={endConversation} className="ml-2" disabled={conversationEnded}>
+        🔴 End Conversation
       </button>
 
       {status && <p>Status: {status}</p>}
-      {transcript && (
-        <div className="mt-2">
-          <p><strong>User said:</strong> {transcript}</p>
-          <p><strong>Bot reply:</strong> {botReply}</p>
-        </div>
-      )}
     </div>
   );
-};
+});
 
 export default RecordButton;
