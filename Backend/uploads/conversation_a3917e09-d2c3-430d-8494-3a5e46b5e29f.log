@@ -1,0 +1,45 @@
+
+Convo 1
+==================
+Date: 30/7/2025, 3:07:50 pm
+
+User said:
+----------
+No transcription available.
+
+NLU Output:
+-----------
+{
+  "intent": "unknown",
+  "entities": {}
+}
+
+Bot Reply:
+----------
+Okay, I'm ready to help!  What can I do for you?
+
+-----------------------------------------------
+
+
+Convo 2
+==================
+Date: 30/7/2025, 3:07:50 pm
+
+User said:
+----------
+
+
+how are you
+
+NLU Output:
+-----------
+{
+  "intent": "greeting",
+  "entities": {}
+}
+
+Bot Reply:
+----------
+I'm doing well, thank you! How are you today?
+
+-----------------------------------------------

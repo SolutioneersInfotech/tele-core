@@ -1,0 +1,26 @@
+
+Convo 1
+==================
+Date: 30/7/2025, 3:44:20 pm
+
+User said:
+----------
+No transcription available.
+
+NLU Output:
+-----------
+{
+  "intent": "Qualify a lead for potential sale of AI TeleCaller Pro",
+  "entities": {
+    "call_type": "Lead Qualification",
+    "call_type_category": "Lead Conversion",
+    "questions_count": "5",
+    "expected_outcome": "Determine if the lead's budget, timeline, and decision-making authority align with moving them to the sales pipeline."
+  }
+}
+
+Bot Reply:
+----------
+Okay, let's qualify this lead for AI TeleCaller Pro.  We need to ask about their budget, their timeline for implementation, and who's involved in the decision-making process.  I've got five key questions prepared to help us determine if they're a good fit for our sales pipeline. Let's get started.
+
+-----------------------------------------------

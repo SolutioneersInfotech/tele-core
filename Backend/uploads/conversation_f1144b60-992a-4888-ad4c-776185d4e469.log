@@ -1,0 +1,21 @@
+
+Convo 1
+==================
+Date: 30/7/2025, 3:23:51 pm
+
+User said:
+----------
+hello
+
+NLU Output:
+-----------
+{
+  "intent": "greeting",
+  "entities": {}
+}
+
+Bot Reply:
+----------
+Hello there! How can I help you today?
+
+-----------------------------------------------

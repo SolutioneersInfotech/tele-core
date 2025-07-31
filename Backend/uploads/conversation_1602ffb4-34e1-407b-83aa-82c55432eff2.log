@@ -1,0 +1,112 @@
+
+Convo 1
+==================
+Date: 30/7/2025, 3:26:45 pm
+
+User said:
+----------
+No transcription available.
+
+NLU Output:
+-----------
+{
+  "intent": "unknown",
+  "entities": {}
+}
+
+Bot Reply:
+----------
+Okay, I'm ready to help!  Just let me know what you'd like me to do.
+
+-----------------------------------------------
+
+
+Convo 2
+==================
+Date: 30/7/2025, 3:26:45 pm
+
+User said:
+----------
+can you do something for me
+
+NLU Output:
+-----------
+{
+  "intent": "unknown",
+  "entities": {}
+}
+
+Bot Reply:
+----------
+Sure!  What can I do for you?
+
+-----------------------------------------------
+
+
+Convo 3
+==================
+Date: 30/7/2025, 3:26:45 pm
+
+User said:
+----------
+
+
+please keep quiet
+
+NLU Output:
+-----------
+{
+  "intent": "unknown",
+  "entities": {}
+}
+
+Bot Reply:
+----------
+Okay, I'll be quiet.
+
+-----------------------------------------------
+
+
+Convo 4
+==================
+Date: 30/7/2025, 3:26:45 pm
+
+User said:
+----------
+Belly Up
+
+NLU Output:
+-----------
+{
+  "intent": "unknown",
+  "entities": {}
+}
+
+Bot Reply:
+----------
+"Belly Up"?  I'm not sure what you mean. Can you please clarify?
+
+-----------------------------------------------
+
+
+Convo 5
+==================
+Date: 30/7/2025, 3:26:45 pm
+
+User said:
+----------
+
+oh
+
+NLU Output:
+-----------
+{
+  "intent": "greeting",
+  "entities": {}
+}
+
+Bot Reply:
+----------
+Oh, hello there!
+
+-----------------------------------------------

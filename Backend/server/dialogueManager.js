@@ -1,3 +1,4 @@
+// dialogueManager.js
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const { addMessage, getHistory } = require('./memory');
 require('dotenv').config();
@@ -8,25 +9,28 @@ const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
 async function getDynamicResponse(sessionId, intent, entities, userInput) {
   try {
     const messages = getHistory(sessionId)
-  .filter(entry => entry.role === 'user' || entry.role === 'model') // ✅ Only allowed roles
-  .map(entry => ({
-    role: entry.role,
-    parts: [{
-      text: typeof entry.content === 'string'
-        ? entry.content
-        : JSON.stringify(entry.content)
-    }]
-  }));
-
-
-    // ❌ DO NOT add a system prompt here for gemini-1.5-flash
+      .filter(entry => entry.role === 'user' || entry.role === 'model')
+      .map(entry => ({
+        role: entry.role,
+        parts: [
+          {
+            text:
+              typeof entry.content === 'string'
+                ? entry.content
+                : JSON.stringify(entry.content),
+          },
+        ],
+      }));
 
     messages.push({
       role: 'user',
-      parts: [{
-text: `The user said: "${userInput}". Their intent is "${intent}" and relevant entities are: ${JSON.stringify(entities)}. 
-Respond naturally like a voice assistant. Don't mention intent or entities. Just reply helpfully like you’re speaking aloud.`
-      }]
+      parts: [
+        {
+          text: `The user said: "${userInput}". Their intent is "${intent}" and relevant entities are: ${JSON.stringify(
+            entities
+          )}. Respond naturally like a voice assistant. Don't mention intent or entities. Just reply helpfully like you’re speaking aloud.`,
+        },
+      ],
     });
 
     const result = await model.generateContent({ contents: messages });
@@ -38,7 +42,7 @@ Respond naturally like a voice assistant. Don't mention intent or entities. Just
 
     return reply;
   } catch (error) {
-    console.error("❌ DialogueManager error:", error);
+    console.error('❌ DialogueManager error:', error);
     return "Sorry, I couldn't generate a reply.";
   }
 }

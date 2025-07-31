@@ -7,9 +7,15 @@ const path = require('path');
 const app = require('./server/app');
 const { transcribeAudioBase64 } = require('./server/sttlogic');
 const { getLog } = require('./server/memory');
+const router = require('./server/routes');
 
 const PORT = process.env.PORT || 5000;
 
+
+app.use('/api', router);
+app.use('/tts-audio', express.static(path.join(__dirname, 'public/tts-audio')));
+
+ 
 // Ensure /uploads directory exists
 const uploadsDir = path.join(__dirname, 'uploads');
 if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });

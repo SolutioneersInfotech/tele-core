@@ -1,0 +1,26 @@
+
+Convo 1
+==================
+Date: 30/7/2025, 5:53:50 pm
+
+User said:
+----------
+No transcription available.
+
+NLU Output:
+-----------
+{
+  "intent": "Qualify an incoming lead and determine their readiness to purchase AI TeleCaller Pro services.",
+  "entities": {
+    "call_type": "Lead Qualification",
+    "call_type_category": "Lead Conversion",
+    "questions_count": "5",
+    "expected_outcome": "Determine lead's budget, timeline, and decision-making authority to assess suitability for the sales pipeline."
+  }
+}
+
+Bot Reply:
+----------
+Sorry, I couldn't generate a reply.
+
+-----------------------------------------------

@@ -10,11 +10,13 @@ const PORT = 5000;
 
 // Middleware
 app.use(cors({
-  origin: 'http://localhost:5173', // Vite's default port
+  origin: ['http://localhost:5173','http://localhost:4028'], // Vite's default port
   methods: ['GET', 'POST'],
   allowedHeaders: ['Content-Type']
 }));
 app.use(express.json());
+app.use('/tts-audio', express.static(path.join(__dirname, 'public/tts-audio')));
+
 
 // Directory Setup
 const uploadsDir = path.join(__dirname, 'uploads');

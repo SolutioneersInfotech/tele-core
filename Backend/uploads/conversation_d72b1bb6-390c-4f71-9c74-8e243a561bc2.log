@@ -1,0 +1,21 @@
+
+Convo 1
+==================
+Date: 30/7/2025, 2:54:59 pm
+
+User said:
+----------
+No transcription available.
+
+NLU Output:
+-----------
+{
+  "intent": "unknown",
+  "entities": {}
+}
+
+Bot Reply:
+----------
+Okay, I'm ready to help!  What can I do for you?
+
+-----------------------------------------------
