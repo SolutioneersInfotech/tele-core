@@ -55,7 +55,7 @@ const twilioCallingAgents = async (req, res) => {
       const reply = await getDynamicResponse(intent, entities);
 
       const call = await client.calls.create({
-        url: "http://localhost:5000/api/twiml",
+        url: "https://tele-core.onrender.com/api/twiml",
         to: number,
         from: fromTwilio,
       });
