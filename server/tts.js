@@ -1,10 +1,11 @@
 // server/tts.js
 const textToSpeech = require('@google-cloud/text-to-speech');
 const path = require('path');
+const getSecretPath = require('./utils/getSecretPath');
 require('dotenv').config();
 
 const client = new textToSpeech.TextToSpeechClient({
-  keyFilename: path.join(__dirname, 'striped-device-456606-s4-d08d63972d53.json')
+  keyFilename: getSecretPath('striped-device-456606-s4-d08d63972d53.json')
 });
 
 async function synthesizeSpeech(text) {

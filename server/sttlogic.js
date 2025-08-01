@@ -5,10 +5,12 @@ const extractIntentEntities = require('./nlu');
 const getDynamicResponse = require('./dialogueManager');
 const synthesizeSpeech = require('./tts');
 const { addMessage } = require('./memory'); // ✅ Import memory logging
+const getSecretPath = require('./utils/getSecretPath');
 require('dotenv').config();
 
+
 const speechClient = new speech.SpeechClient({
-  keyFilename: path.join(__dirname, 'striped-device-456606-s4-d08d63972d53.json')
+  keyFilename: getSecretPath('striped-device-456606-s4-d08d63972d53.json')
 });
 
 const uploadsDir = path.join(__dirname, 'uploads');
