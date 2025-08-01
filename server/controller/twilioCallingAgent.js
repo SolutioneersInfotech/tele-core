@@ -46,6 +46,9 @@ const twilioCallingAgents = async (req, res) => {
   for (const number of phoneNumbers) {
     try {
       const { intent, entities } = await extractIntentEntities(transcript);
+      console.log("intent", intent);
+      console.log("entities", entities);
+      
       const twimlUrl = await createTwimlForIntent(number.replace('+', ''), intent, entities, transcript);
       console.log("twimlUrl", twimlUrl);
       

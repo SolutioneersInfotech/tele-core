@@ -14,7 +14,7 @@ const createTwimlForIntent = async (sessionId, intent, entities, transcript) => 
   const filepath = path.join(publicAudioPath, filename);
   fs.writeFileSync(filepath, audioBuffer);
 
-  const publicUrl = `https://d8dc9b1632f6.ngrok-free.app/tts-audio/${filename}`;
+  const publicUrl = `https://tele-core.onrender.com/tts-audio/${filename}`;
 
 const twiml = [
   '<?xml version="1.0" encoding="UTF-8"?>',
@@ -27,7 +27,7 @@ const twiml = [
   const twimlPath = path.join(publicAudioPath, `${filename}.xml`);
   fs.writeFileSync(twimlPath, twiml);
 
-  return `https://d8dc9b1632f6.ngrok-free.app/tts-audio/${filename}.xml`;
+  return `https://tele-core.onrender.com/tts-audio/${filename}.xml`;
 };
 
 module.exports = createTwimlForIntent;
