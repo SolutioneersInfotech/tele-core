@@ -11,7 +11,7 @@ async function getDynamicResponse(sessionId, intent, entities, userInput) {
     const messages = getHistory(sessionId)
       .filter(entry => entry.role === 'user' || entry.role === 'model')
       .map(entry => ({
-        role: entry.role,
+        role: entry.role, 
         parts: [
           {
             text:

@@ -23,25 +23,22 @@ router.get('/tts-audio/:filename.xml', (req, res) => {
   res.send(twiml.trim());
 });
 
-router.post('/twiml/:phone', (req, res) => {
-//   const VoiceResponse = twilio.twiml.VoiceResponse;
-//   const response = new VoiceResponse();
-
-//   const audioUrl = `https://tele-core.onrender.com/tts-audio/${req.params.filename.replace('.xml', '.mp3')}`;
-//   response.play(audioUrl);
-
-//   res.type('text/xml');
-//   res.send(response.toString());
-
+router.get('/call/:phone', async (req, res) => {
   const { phone } = req.params;
-  const response = new VoiceResponse();
+  const twimlUrl = `https://tele-core.onrender.com/tts-audio/919336741568_1754026326914.mp3`; // Must be a public HTTPS URL
 
-  // Example: Personalized message
-  response.say(`Hello, this is a call for the number ${phone}. Please check your dashboard.`);
+  try {
+    const call = await client.calls.create({
+      url: twimlUrl,
+      to: `+${phone}`, // e.g., +919336741568
+      from: process.env.TWILIO_PHONE_NUMBER,
+    });
 
-  res.type("text/xml");
-  res.send(response.toString());
-
+    res.json({ success: true, sid: call.sid });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: error.message });
+  }
 });
 
 
