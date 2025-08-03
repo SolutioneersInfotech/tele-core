@@ -5,7 +5,7 @@ const getSecretPath = require('./utils/getSecretPath');
 require('dotenv').config();
 
 const client = new textToSpeech.TextToSpeechClient({
-  keyFilename: getSecretPath('striped-device-456606-s4-d08d63972d53.json')
+  keyFilename: 'striped-device-456606-s4-d08d63972d53.json'
 });
 
 async function synthesizeSpeech(text) {

@@ -14,7 +14,7 @@ const createTwimlForIntent = async (sessionId, intent, entities, transcript) => 
   const filepath = path.join(publicAudioPath, filename);
   fs.writeFileSync(filepath, audioBuffer);
 
-  const publicUrl = `https://tele-core.onrender.com/tts-audio/${filename}`;
+  const publicUrl = `http://telecore-env.eba-hkpba8hc.ap-south-1.elasticbeanstalk.com/tts-audio/${filename}`;
 
 const twiml = [
   '<?xml version="1.0" encoding="UTF-8"?>',
@@ -27,7 +27,7 @@ const twiml = [
   const twimlPath = path.join(publicAudioPath, `${filename}.xml`);
   fs.writeFileSync(twimlPath, twiml);
 
-  return `https://tele-core.onrender.com/tts-audio/${filename}.xml`;
+  return `http://telecore-env.eba-hkpba8hc.ap-south-1.elasticbeanstalk.com/${filename}.xml`;
   // const firstMessage = "Thanks for the call. hello aryan rathour .";
   // const secondMessage = "Let us know if we can help you in any way during your development. Solutioneers infotech";
 

@@ -6,7 +6,6 @@ const fs = require('fs');
 const sttLogic = require('./sttlogic'); // Import STT logic module
 
 const app = express();
-const PORT = 5000;
 
 // Middleware
 app.use(cors({
