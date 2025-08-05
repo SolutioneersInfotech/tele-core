@@ -27,7 +27,7 @@ const twiml = [
   const twimlPath = path.join(publicAudioPath, `${filename}.xml`);
   fs.writeFileSync(twimlPath, twiml);
 
-  return `http://telecore-env.eba-hkpba8hc.ap-south-1.elasticbeanstalk.com/${filename}.xml`;
+  return `https://tele-core.onrender.com/tts-audio/${filename}.xml`;
   // const firstMessage = "Thanks for the call. hello aryan rathour .";
   // const secondMessage = "Let us know if we can help you in any way during your development. Solutioneers infotech";
 
