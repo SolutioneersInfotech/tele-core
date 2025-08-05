@@ -61,7 +61,7 @@ const twilioCallingAgents = async (req, res) => {
         transcript
       );
 
-      console.log("reply", reply);
+      // console.log("reply", reply);
 
       const call = await client.calls.create({
         url: twimlUrl,
