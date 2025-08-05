@@ -1,7 +1,8 @@
 const express = require('express');
 const twilioCallingAgents = require('./controller/twilioCallingAgent');
 const twilio = require('twilio');
-const VoiceResponse = twilio.twiml.VoiceResponse;
+const extractIntentEntities = require('./nlu');
+const getDynamicResponse = require('./dialogueManager');
 
 
 
@@ -9,41 +10,31 @@ const router = express.Router();
 
 router.post('/twilio-calling-agent', twilioCallingAgents );
 
-router.post('/twiml', (req, res) => {
+router.post('/handle-user-response', async (req, res) => {
+  const speechResult = req.body.SpeechResult; // User's voice turned into text
+  const caller = req.body.From;
+
+  console.log(`🎤 User said: ${speechResult}`);
+  console.log("caller: ", caller);
+  
+
+  const { intent, entities } = await extractIntentEntities(speechResult);
+  const responseText = await getDynamicResponse(caller, intent, entities, speechResult);
+
+  const twiml = new twilio.twiml.VoiceResponse();
+  twiml.say(responseText);
+
+  // Gather again for continuous interaction
+  twiml.gather({
+    input: 'speech',
+    action: 'https://tele-core.onrender.com/api/handle-user-response',
+    method: 'POST',
+    timeout: 5,
+  }).say("Please tell me more.");
+
   res.type('text/xml');
-  res.send(`
-    <Response>
-      <Play>https://tele-core.onrender.com/tts-audio/919336741568_1754045066160.mp3</Play>
-    </Response>
-  `);
+  res.send(twiml.toString());
 });
 
-
-router.post("/api/call", async (req, res) => {
-  const { to } = req.body; // E.g., "+919876543210"
-  const accountSid = process.env.TWILIO_ACCOUNT_SID;
-  const authToken = process.env.TWILIO_AUTH_TOKEN;
-  const fromTwilio = process.env.TWILIO_PHONE_NUMBER;
-
-  const client = twilio(accountSid, authToken);
-
-  try {
-    const call = await client.calls.create({
-      twiml: `<Response>
-  <Say voice="woman">Thanks for the call. hello aryan rathour .</Say>
-  <Pause length="1"/>
-  <Say voice="woman">Let us know if we can help you in any way during your development. Solutioneers infotech</Say>
-</Response>`,
-      to: to,
-      from: fromTwilio,
-    });
-
-    console.log("✅ Call SID:", call.sid);
-    res.json({ success: true, sid: call.sid });
-  } catch (error) {
-    console.error("❌ Error:", error.message);
-    res.status(500).json({ success: false, message: error.message });
-  }
-});
 
 module.exports=router;

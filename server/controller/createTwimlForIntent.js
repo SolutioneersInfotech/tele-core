@@ -20,6 +20,9 @@ const twiml = [
   '<?xml version="1.0" encoding="UTF-8"?>',
   '<Response>',
   `  <Play>${publicUrl}</Play>`,
+  `<Gather input="speech" action="https://tele-core.onrender.com/api/handle-user-response" method="POST">`
+    `<Say>Tell me how I can help you.</Say>`
+  `</Gather>`,
   '</Response>'
 ].join('\n');
 
