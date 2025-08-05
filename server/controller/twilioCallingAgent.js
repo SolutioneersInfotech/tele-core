@@ -15,7 +15,7 @@
 //     try {
 //       const call = await client.calls.create({
 //         url: twimlUrl,
-//         to: to, 
+//         to: to,
 //         from: fromTwilio,
 //       });
 //       console.log(`Call initiated to ${to} - SID: ${call.sid}`);
@@ -27,10 +27,9 @@
 
 // module.exports = twilioCallingAgents;
 
- 
-const createTwimlForIntent = require('./createTwimlForIntent');
-const extractIntentEntities = require('../nlu');
-const getDynamicResponse = require('../dialogueManager');
+const createTwimlForIntent = require("./createTwimlForIntent");
+const extractIntentEntities = require("../nlu");
+const getDynamicResponse = require("../dialogueManager");
 
 const twilioCallingAgents = async (req, res) => {
   const accountSid = process.env.TWILIO_ACCOUNT_SID;
@@ -46,18 +45,26 @@ const twilioCallingAgents = async (req, res) => {
   for (const number of phoneNumbers) {
     try {
       const { intent, entities } = await extractIntentEntities(transcript);
-      
-      const twimlUrl = await createTwimlForIntent(number.replace('+', ''), intent, entities, transcript);
+
+      const twimlUrl = await createTwimlForIntent(
+        number.replace("+", ""),
+        intent,
+        entities,
+        transcript
+      );
       console.log("twimlUrl", twimlUrl);
-      
-      const reply = await getDynamicResponse(number.replace('+', ''), intent, entities, transcript);
+
+      const reply = await getDynamicResponse(
+        number.replace("+", ""),
+        intent,
+        entities,
+        transcript
+      );
 
       console.log("reply", reply);
-      
 
       const call = await client.calls.create({
         url: twimlUrl,
-        // twiml: `<Response><Say>${reply}</Say></Response>`,
         to: number,
         from: fromTwilio,
       });
@@ -66,14 +73,13 @@ const twilioCallingAgents = async (req, res) => {
       results.push({
         number,
         sid: call.sid,
-        reply
+        reply,
       });
-
     } catch (err) {
       console.error(`❌ Failed to call ${number}:`, err.message);
       results.push({
         number,
-        error: err.message
+        error: err.message,
       });
     }
   }
@@ -81,10 +87,9 @@ const twilioCallingAgents = async (req, res) => {
   // ✅ Single response
   return res.json({
     success: true,
-    message: 'Calls initiated',
-    results
+    message: "Calls initiated",
+    results,
   });
 };
 
 module.exports = twilioCallingAgents;
- 

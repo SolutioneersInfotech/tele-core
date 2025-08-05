@@ -10,7 +10,7 @@ require('dotenv').config();
 
 
 const speechClient = new speech.SpeechClient({
-  keyFilename: 'striped-device-456606-s4-d08d63972d53.json'
+    keyFilename: getSecretPath('striped-device-456606-s4-d08d63972d53.json')
 });
 
 const uploadsDir = path.join(__dirname, 'uploads');
