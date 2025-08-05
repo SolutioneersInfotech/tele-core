@@ -24,23 +24,10 @@ const twilioCallingAgents = async (req, res) => {
       // const result = await transcribeAudioBase64(data.audioData, sessionId);
 
       const { intent, entities } = await extractIntentEntities(transcript);
-      console.log("intent", intent);
-      console.log("entities", entities);
-      
-      
 
       const twimlUrl = await createTwimlForIntent(number.replace('+', ''), intent, entities, transcript);
 
-      // const filename = await createTwimlForIntent(
-      //   number.replace("+", ""),
-      //   intent,
-      //   entities,
-      //   transcript
-      // );
-
-      // const twimlUrl = `https://telecore-env.eba-hkpba8hc.ap-south-1.elasticbeanstalk.com/api/twiml/${filename}`;
-
-      // console.log("twimlUrl", twimlUrl);
+      console.log("twimlUrl", twimlUrl);
 
       const replyText = await getDynamicResponse(intent, entities); // from dialogueManager
 
@@ -49,9 +36,7 @@ const twilioCallingAgents = async (req, res) => {
       const replyAudioBase64 = await synthesizeSpeech(replyText); // Your TTS function
 
       const call = await client.calls.create({
-        // url: twimlUrl,
-        // twiml: `<Response><Connect><Stream url="wss://yourdomain.com/ws" /></Connect></Response>`,
-        url: "http://localhost:5000/api/twiml",
+        url: twimlUrl,
         to: number,
         from: fromTwilio,
       });
