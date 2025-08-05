@@ -26,7 +26,6 @@ const twiml = [
   '</Response>'
 ].join('\n');
 
-
   const twimlPath = path.join(publicAudioPath, `${filename}.xml`);
   fs.writeFileSync(twimlPath, twiml);
 
