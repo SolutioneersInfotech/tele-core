@@ -4,107 +4,76 @@ const { WebSocketServer } = require('ws');
 const { v4: uuidv4 } = require('uuid');
 const fs = require('fs');
 const path = require('path');
+
 const app = require('./server/app');
-const { transcribeAudioBase64 } = require('./server/sttlogic');
-const { getLog } = require('./server/memory');
 const router = require('./server/routes');
+const { transcribeAudioBase64 } = require('./server/sttlogic');
+const getDynamicResponse = require('./server/dialogueManager');
+const synthesizeSpeech = require('./server/tts');
+const { getLog } = require('./server/memory');
 
-const PORT = process.env.PORT ;
+const PORT = process.env.PORT || 5000;
 
-
+// Express routes
 app.use('/api', router);
 app.use('/tts-audio', express.static(path.join(__dirname, 'public/tts-audio')));
 
- 
 // Ensure /uploads directory exists
 const uploadsDir = path.join(__dirname, 'uploads');
 if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
 
+// HTTP + WebSocket setup
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: "/ws" });
 
-wss.on('connection', (ws) => {
-  const sessionId = uuidv4();
-  console.log(`🔗 WebSocket connected [${sessionId}]`);
+wss.on("connection", (ws) => {
+  console.log("🔗 Twilio connected");
 
-  ws.on('message', async (message) => {
-    try {
-      const data = JSON.parse(message);
-if (data.type === 'audio') {
-  console.log(`📥 Received audio message [${sessionId}]`);
-} else {
-  console.log(`📥 Received message [${sessionId}]:`, data);
-}
+  ws.on("message", async (message) => {
+    const data = JSON.parse(message);
 
-      if (data.type === 'audio') {
-        const result = await transcribeAudioBase64(data.audioData, sessionId);
-        ws.send(JSON.stringify({
-          type: 'bot_response',
-          ...result
-        }));
-      }
-    } catch (err) {
-      console.error('❌ WebSocket error:', err.message);
-      ws.send(JSON.stringify({ type: 'error', message: err.message }));
+    if (data.event === "start") {
+      console.log("🟢 Call started");
     }
-  });
 
-  ws.on('close', () => {
-    console.log(`❌ WebSocket disconnected [${sessionId}]`);
+    if (data.event === "media") {
+      const audioPayload = data.media.payload; // base64 audio
+      const audioBuffer = Buffer.from(audioPayload, "base64");
 
-    try {
-      const fullLog = getLog(sessionId);
+      try {
+        // 1. Transcribe
+        const transcript = await transcribeAudioBase64(audioPayload);
+        console.log("📝 Transcription:", transcript);
 
-      const logEntries = fullLog.filter(entry =>
-        entry.role === 'log' &&
-        entry.content &&
-        typeof entry.content === 'object'
-      );
+        // 2. Get AI reply
+        const aiReply = await getDynamicResponse(transcript);
+        console.log("🤖 AI Reply:", aiReply);
 
-      if (!logEntries.length) return; // nothing to log
+        // 3. Convert reply to speech (ulaw 8KHz, base64)
+        const base64EncodedUlawAudio = await synthesizeSpeech(aiReply);
 
-      const convoLogPath = path.join(uploadsDir, `conversation_${sessionId}.log`);
+        // 4. Send audio back over WebSocket
+        ws.send(JSON.stringify({
+          event: "media",
+          media: {
+            payload: base64EncodedUlawAudio
+          }
+        }));
+      } catch (error) {
+        console.error("❌ Error processing media event:", error);
+      }
+    }
 
-      const blocks = logEntries.map((entry, i) => {
-        const date = new Date().toLocaleString();
-        const user = entry.content.transcription || 'No transcription available.';
-        const nlu = JSON.stringify({
-          intent: entry.content.intent || 'unknown',
-          entities: entry.content.entities || {}
-        }, null, 2);
-        const reply = entry.content.reply || 'No reply generated.';
-
-        return `
-Convo ${i + 1}
-==================
-Date: ${date}
-
-User said:
-----------
-${user}
-
-NLU Output:
------------
-${nlu}
-
-Bot Reply:
-----------
-${reply}
-
------------------------------------------------\n`;
-      });
-
-      fs.writeFileSync(convoLogPath, blocks.join('\n'), 'utf8');
-      console.log(`📁 Log saved at: ${convoLogPath}`);
-    } catch (logErr) {
-      console.error(`❌ Failed to save conversation log [${sessionId}]:`, logErr.message);
+    if (data.event === "stop") {
+      console.log("🔴 Call ended");
     }
   });
 });
 
+// Start server
 if (!module.parent) {
   server.listen(PORT, () => {
     console.log(`✅ Server is running on http://localhost:${PORT}`);
-    console.log(`📡 WebSocket ready at ws://localhost:${PORT}`);
+    console.log(`📡 WebSocket ready at ws://localhost:${PORT}/ws`);
   });
 }

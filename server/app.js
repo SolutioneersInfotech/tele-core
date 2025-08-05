@@ -4,17 +4,21 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const sttLogic = require('./sttlogic'); // Import STT logic module
+const router = require('./routes');
+
 
 const app = express();
 
 // Middleware
 app.use(cors({
-  origin: ['http://localhost:5173','http://localhost:4028'], // Vite's default port
+  origin: "*", // Vite's default port
   methods: ['GET', 'POST'],
   allowedHeaders: ['Content-Type']
 }));
 app.use(express.json());
 console.log("__dirname", __dirname);
+
+app.use('/api', router);
 
 app.use('/tts-audio', express.static(path.join(__dirname, 'public/tts-audio')));
 console.log("__dirname", __dirname);
