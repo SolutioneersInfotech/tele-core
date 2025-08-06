@@ -73,7 +73,7 @@ const gather = response.gather({
   numDigits: 1,
   timeout: 10,
 });
-gather.play('twimlUrl');
+gather.play('twimlUrl'); 
 
 // If no input received, fallback message
 response.say('No input received. Goodbye!');
