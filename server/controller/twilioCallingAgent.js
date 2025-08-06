@@ -68,7 +68,7 @@ const twilioCallingAgents = async (req, res) => {
     <?xml version="1.0" encoding="UTF-8"?>
     <Response>
       <Gather action="https://tele-core.onrender.com/api/handle-user-response" method="POST" numDigits="1" timeout="10">
-        <Play>https://tele-core.onrender.com/tts-audio/919336741568_1754480641216.mp3</Play>
+        <Play>http://webaudioapi.com/samples/audio-tag/chrono.mp3</Play>
       </Gather>
       <Say>No input received. Goodbye!</Say>
     </Response>
