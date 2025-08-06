@@ -36,5 +36,16 @@ router.post('/handle-user-response', async (req, res) => {
   res.send(twiml.toString());
 });
 
+router.get('/twiml-play', (req, res) => {
+  const twiml = `
+    <?xml version="1.0" encoding="UTF-8"?>
+    <Response>
+      <Play>https://tele-core.onrender.com/tts-audio/919336741568_1754479226327.mp3</Play>
+    </Response>
+  `;
+  res.set('Content-Type', 'text/xml');
+  res.send(twiml);
+});
+
 
 module.exports=router;
