@@ -64,10 +64,19 @@ const twilioCallingAgents = async (req, res) => {
       // console.log("reply", reply);
 
       const call = await client.calls.create({
-        url: twimlUrl,
-        to: number,
-        from: fromTwilio,
-      });
+  twiml: `
+    <?xml version="1.0" encoding="UTF-8"?>
+    <Response>
+      <Gather action="https://tele-core.onrender.com/api/handle-user-response" method="POST" numDigits="1" timeout="10">
+        <Play>https://tele-core.onrender.com/tts-audio/919336741568_1754480641216.mp3</Play>
+      </Gather>
+      <Say>No input received. Goodbye!</Say>
+    </Response>
+  `,
+  to: number,
+  from: fromTwilio,
+});
+
 
       console.log(`✅ Call to ${number} started - SID: ${call.sid}`);
       results.push({
