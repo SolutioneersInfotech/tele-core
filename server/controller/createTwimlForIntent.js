@@ -16,7 +16,7 @@ const createTwimlForIntent = async (sessionId, intent, entities, transcript) => 
 
   const publicUrl = `https://tele-core.onrender.com/tts-audio/${filename}`;
 
-    return `publicUrl`;
+    return publicUrl;
 
 
  const twiml = [
