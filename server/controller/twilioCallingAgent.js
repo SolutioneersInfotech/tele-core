@@ -54,7 +54,7 @@ const twilioCallingAgents = async (req, res) => {
         entities,
         transcript
       );
-      console.log("twimlUrl", twimlUrl);
+      console.log("twimlAudio", twimlUrl);
 
       const reply = await getDynamicResponse(
         number.replace("+", ""),
@@ -73,7 +73,7 @@ const gather = response.gather({
   numDigits: 1,
   timeout: 10,
 });
-gather.play('http://webaudioapi.com/samples/audio-tag/chrono.mp3');
+gather.play('twimlUrl');
 
 // If no input received, fallback message
 response.say('No input received. Goodbye!');
