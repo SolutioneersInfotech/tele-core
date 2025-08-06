@@ -9,7 +9,7 @@ const { transcribeAudioBase64 } = require('./server/sttlogic');
 const { getLog } = require('./server/memory');
 const router = require('./server/routes');
 
-const PORT = process.env.PORT ;
+const PORT = process.env.PORT || 8080;
 
 
 app.use('/api', router);
@@ -109,8 +109,25 @@ ${reply}
 });
 
 if (!module.parent) {
-  server.listen(PORT, '0.0.0.0' ,  () => {
-    console.log(`✅ Server is running on http://localhost:${PORT}`);
-    console.log(`📡 WebSocket ready at ws://localhost:${PORT}`);
+  server.listen(PORT, '0.0.0.0', () => {
+    // Get the actual hosted URL from Railway environment variables
+    const RAILWAY_STATIC_URL = process.env.RAILWAY_STATIC_URL;
+    const RAILWAY_PUBLIC_DOMAIN = process.env.RAILWAY_PUBLIC_DOMAIN;
+    
+    // Determine the actual URL
+    let serverUrl;
+    if (RAILWAY_STATIC_URL) {
+      serverUrl = RAILWAY_STATIC_URL;
+    } else if (RAILWAY_PUBLIC_DOMAIN) {
+      serverUrl = `https://${RAILWAY_PUBLIC_DOMAIN}`;
+    } else {
+      // Fallback for local development
+      serverUrl = `http://localhost:${PORT}`;
+    }
+    
+    console.log(`✅ Server is running on ${serverUrl}`);
+    console.log(`📡 WebSocket ready at ${serverUrl.replace('http', 'ws')}/ws`);
+    console.log(`🌍 Environment: ${process.env.NODE_ENV || 'development'}`);
+    console.log(`📦 Port: ${PORT}`);
   });
 }
