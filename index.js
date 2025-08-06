@@ -109,7 +109,7 @@ ${reply}
 });
 
 if (!module.parent) {
-  server.listen(PORT, () => {
+  server.listen(PORT, '0.0.0.0' ,  () => {
     console.log(`✅ Server is running on http://localhost:${PORT}`);
     console.log(`📡 WebSocket ready at ws://localhost:${PORT}`);
   });
