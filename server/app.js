@@ -14,10 +14,13 @@ app.use(cors({
   allowedHeaders: ['Content-Type']
 }));
 app.use(express.json());
-console.log("__dirname", __dirname);
 
-app.use('/tts-audio', express.static(path.join(__dirname, 'public/tts-audio')));
-console.log("__dirname", __dirname);
+app.use('/tts-audio', (req, res, next) => {
+  if (req.url.endsWith('.xml')) {
+    res.setHeader('Content-Type', 'application/xml');
+  }
+  next();
+}, express.static(path.join(__dirname, 'public/tts-audio')));
 
 
 
