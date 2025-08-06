@@ -14,6 +14,13 @@ const PORT = process.env.PORT ;
 
 app.use('/api', router);
 
+app.use('/tts-audio', (req, res, next) => {
+  if (req.url.endsWith('.xml')) {
+    res.setHeader('Content-Type', 'application/xml');
+  }
+  next();
+}, express.static(path.join(__dirname, 'public/tts-audio')));
+
  
 // Ensure /uploads directory exists
 const uploadsDir = path.join(__dirname, 'uploads');
