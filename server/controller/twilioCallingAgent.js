@@ -30,6 +30,8 @@
 const createTwimlForIntent = require("./createTwimlForIntent");
 const extractIntentEntities = require("../nlu");
 const getDynamicResponse = require("../dialogueManager");
+const VoiceResponse = require('twilio').twiml.VoiceResponse;
+
 
 const twilioCallingAgents = async (req, res) => {
   const accountSid = process.env.TWILIO_ACCOUNT_SID;
@@ -63,16 +65,22 @@ const twilioCallingAgents = async (req, res) => {
 
       // console.log("reply", reply);
 
+      const response = new VoiceResponse();
+const gather = response.gather({
+  input: 'dtmf',
+  action: 'https://tele-core.onrender.com/api/handle-user-response',
+  method: 'POST',
+  numDigits: 1,
+  timeout: 10,
+});
+gather.play('http://webaudioapi.com/samples/audio-tag/chrono.mp3');
+
+// If no input received, fallback message
+response.say('No input received. Goodbye!');
+
+
       const call = await client.calls.create({
-  twiml: `
-    <?xml version="1.0" encoding="UTF-8"?>
-    <Response>
-      <Gather action="https://tele-core.onrender.com/api/handle-user-response" method="POST" numDigits="1" timeout="10">
-        <Play>http://webaudioapi.com/samples/audio-tag/chrono.mp3</Play>
-      </Gather>
-      <Say>No input received. Goodbye!</Say>
-    </Response>
-  `,
+  twiml:response.toString(),
   to: number,
   from: fromTwilio,
 });
