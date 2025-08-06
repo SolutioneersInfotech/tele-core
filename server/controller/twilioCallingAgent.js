@@ -64,7 +64,7 @@ const twilioCallingAgents = async (req, res) => {
       // console.log("reply", reply);
 
       const call = await client.calls.create({
-        url: twimlUrl,
+        url: `https://tele-core.onrender.com/api/twiml-play`,
         to: number,
         from: fromTwilio,
       });
