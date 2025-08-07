@@ -1,21 +1,26 @@
+// server/tts.js
+const textToSpeech = require('@google-cloud/text-to-speech');
+const path = require('path');
+const getSecretPath = require('./utils/getSecretPath');
+require('dotenv').config();
+
+const credentials = JSON.parse(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON);
+
+const client = new textToSpeech.TextToSpeechClient({ credentials });
+
+
 async function synthesizeSpeech(text) {
   console.log("🧠 Sending to Google TTS:", text);
 
-  try {
-    const request = {
-      input: { text },
-      voice: { languageCode: 'en-US', ssmlGender: 'FEMALE' },
-      audioConfig: { audioEncoding: 'MP3' }
-    };
+  const request = {
+    input: { text },
+    voice: { languageCode: 'en-US', ssmlGender: 'FEMALE' },
+    audioConfig: { audioEncoding: 'MP3' }
+  };
 
-    const [response] = await client.synthesizeSpeech(request);
+  const [response] = await client.synthesizeSpeech(request);
 
-    console.log("✅ TTS synthesis successful, buffer length:", response.audioContent?.length);
-    return response.audioContent;
-
-  } catch (error) {
-    console.error("❌ TTS Error:", error.message);
-    console.error(error); // detailed log
-    return null; // so caller can handle it
-  }
+  return response.audioContent; // Return raw MP3 buffer
 }
+
+module.exports = synthesizeSpeech;
