@@ -56,12 +56,12 @@ const twilioCallingAgents = async (req, res) => {
       );
       console.log("twimlAudio", twimlUrl);
 
-      const reply = await getDynamicResponse(
-        number.replace("+", ""),
-        intent,
-        entities,
-        transcript
-      );
+      // const reply = await getDynamicResponse(
+      //   number.replace("+", ""),
+      //   intent,
+      //   entities,
+      //   transcript
+      // );
 
       // console.log("reply", reply);
 
@@ -90,7 +90,7 @@ response.say('No input received. Goodbye!');
       results.push({
         number,
         sid: call.sid,
-        reply,
+        // reply,
       });
     } catch (err) {
       console.error(`❌ Failed to call ${number}:`, err.message);
