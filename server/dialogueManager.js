@@ -62,7 +62,7 @@ Respond as if this is your **first message to the customer on the call**.
       role: 'user',
       parts: [
         {
-          text: `The user said: "${userInput}". Their intent is "${intent}" and relevant entities are: ${JSON.stringify(
+          text: `The user said: "${template.title}". Their intent is "${intent}" and relevant entities are: ${JSON.stringify(
             entities
           )}. Respond naturally like a voice assistant. Don't mention intent or entities. Just reply helpfully like you’re speaking aloud.`,
         },
