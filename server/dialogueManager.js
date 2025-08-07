@@ -80,7 +80,7 @@ const result = await model.generateContent({
     const response = await result.response;
     const reply = response.text().trim();
 
-    addMessage(sessionId, 'user', userInput);
+    // addMessage(sessionId, 'user', userInput);
     addMessage(sessionId, 'model', reply);
 
     
