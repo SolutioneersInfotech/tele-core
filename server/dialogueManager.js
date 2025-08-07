@@ -22,7 +22,7 @@ Call Context:
 ${template.callContext}
 
 Questions you can ask:
-${template.questions.join('\n')}
+${template?.questions?.join('\n')}
 
 Desired Outcome:
 ${template.desiredOutcome}
