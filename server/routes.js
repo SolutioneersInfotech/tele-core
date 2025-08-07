@@ -27,7 +27,7 @@ router.post('/handle-user-response', async (req, res) => {
   // Gather again for continuous interaction
   twiml.gather({
     input: 'speech',
-    action: 'https://tele-core.onrender.com/api/handle-user-response',
+    action: 'https://tele-core-production.up.railway.app/api/handle-user-response',
     method: 'POST',
     timeout: 5,
   }).say("Please tell me more.");
@@ -40,7 +40,7 @@ router.get('/twiml-play', (req, res) => {
   const twiml = `
     <?xml version="1.0" encoding="UTF-8"?>
     <Response>
-      <Play>https://tele-core.onrender.com/tts-audio/919336741568_1754479226327.mp3</Play>
+      <Play>https://tele-core-production.up.railway.app/tts-audio/919336741568_1754479226327.mp3</Play>
     </Response>
   `;
   res.set('Content-Type', 'text/xml');

@@ -14,7 +14,7 @@ const createTwimlForIntent = async (sessionId, intent, entities, transcript) => 
   const filepath = path.join(publicAudioPath, filename);
   fs.writeFileSync(filepath, audioBuffer);
 
-  const publicUrl = `https://tele-core.onrender.com/tts-audio/${filename}`;
+  const publicUrl = `https://tele-core-production.up.railway.app/tts-audio/${filename}`;
 
     return publicUrl;
 

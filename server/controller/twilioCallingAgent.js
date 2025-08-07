@@ -68,7 +68,7 @@ const twilioCallingAgents = async (req, res) => {
       const response = new VoiceResponse();
 const gather = response.gather({
   input: 'dtmf',
-  action: 'https://tele-core.onrender.com/api/handle-user-response',
+  action: 'https://tele-core-production.up.railway.app/api/handle-user-response',
   method: 'POST',
   numDigits: 1,
   timeout: 10,
