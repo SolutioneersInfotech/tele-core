@@ -87,7 +87,7 @@ const result = await model.generateContent({
 
     return reply;
   } catch (error) {
-    console.error('❌ DialogueManager error:', error);
+    console.error('❌ DialogueManager error:', error); 
     return "Sorry, I couldn't generate a reply.";
   }
 }
