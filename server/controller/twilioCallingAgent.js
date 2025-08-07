@@ -50,7 +50,7 @@ const twilioCallingAgents = async (req, res) => {
       const twimlUrl = await createTwimlForIntent(
         number.replace("+", ""),
         intent,
-        entities,
+        entities, 
         template
       );
       console.log("twimlAudio", twimlUrl);
