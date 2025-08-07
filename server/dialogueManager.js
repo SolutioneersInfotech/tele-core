@@ -8,9 +8,6 @@ const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
 
 async function getDynamicResponse(sessionId, intent, entities, userInput) {
 
-  console.log("sessionId", sessionId);
-  console.log("intent", intent);
-  console.log("entities", entities);
   
   if (typeof userInput !== 'string' || !userInput.trim()) {
   if (userInput && typeof userInput === 'object') {
@@ -23,8 +20,6 @@ async function getDynamicResponse(sessionId, intent, entities, userInput) {
   }
 }
 
-
-  console.log("userInput", userInput);
 
   if (!userInput || !entities || !intent) {
   return "Hmm, it looks like something went wrong there.";
@@ -46,7 +41,6 @@ Customer input: "${userInput}"
 Generate a polite, relevant response.
 `;
 
-console.log("systemPrompt", systemPrompt);
 
   
   try {
@@ -82,7 +76,6 @@ console.log("systemPrompt", systemPrompt);
     addMessage(sessionId, 'user', userInput);
     addMessage(sessionId, 'model', reply);
 
-    console.log("reply", reply);
     
 
     return reply;

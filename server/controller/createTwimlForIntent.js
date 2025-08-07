@@ -7,12 +7,21 @@ const publicAudioPath = path.join(__dirname, '../public/tts-audio');
 if (!fs.existsSync(publicAudioPath)) fs.mkdirSync(publicAudioPath, { recursive: true });
 
 const createTwimlForIntent = async (sessionId, intent, entities, transcript) => {
+  console.log("📞 createTwimlForIntent called");
+
   const text = await require('../dialogueManager')(sessionId, intent, entities, transcript);
+  console.log("📝 Text to synthesize:", text);
+
   const audioBuffer = await synthesizeSpeech(text);
+  console.log("🔊 Audio buffer length:", audioBuffer?.length);
+
 
   const filename = `${sessionId}_${Date.now()}.mp3`;
   const filepath = path.join(publicAudioPath, filename);
+  console.log("📁 Writing to:", filepath);
   fs.writeFileSync(filepath, audioBuffer);
+  console.log("✅ File written successfully!");
+
 
   const publicUrl = `https://tele-core-production.up.railway.app/tts-audio/${filename}`;
 
