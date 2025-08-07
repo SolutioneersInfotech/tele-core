@@ -26,7 +26,8 @@ router.post('/handle-user-response', async (req, res) => {
 
   // Gather again for continuous interaction
   twiml.gather({
-    input: 'speech',
+    input: 'speech dtmf',
+    bargeIn: true,
     action: 'https://tele-core-production.up.railway.app/api/handle-user-response',
     method: 'POST',
     timeout: 5,
