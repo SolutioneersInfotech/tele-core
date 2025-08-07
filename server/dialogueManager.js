@@ -6,40 +6,40 @@ require('dotenv').config();
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
 
-async function getDynamicResponse(sessionId, intent, entities, userInput) {
+async function getDynamicResponse(sessionId, intent, entities, template) {
 
-  
-  if (typeof userInput !== 'string' || !userInput.trim()) {
-  if (userInput && typeof userInput === 'object') {
-    userInput =
-      (typeof userInput.callContext === 'string' && userInput.callContext.trim()) ||
-      (typeof userInput.description === 'string' && userInput.description.trim()) ||
-      JSON.stringify(userInput);
-  } else {
-    userInput = String(userInput); // fallback for number, null, etc.
-  }
-}
-
-
-  if (!userInput || !entities || !intent) {
-  return "Hmm, it looks like something went wrong there.";
-}
 
 const systemPrompt = `
-You are a professional AI telecaller agent named Puneet calling a customer.
-The call type is: ${entities.call_type} (${entities.call_type_category}).
-The customer has already been contacted before.
+You are an AI Telecaller agent named Puneet.
 
-Your goal is to:
-- ${entities.expected_outcome}
+You're about to make a call using the following script template:
+---
+Title: ${template.title}
+Type: ${template.type}
+Description: ${template.description}
 
-Ask a maximum of ${entities.questions_count} questions.
-Keep the tone friendly and professional.
+Call Context:
+${template.callContext}
 
-Customer input: "${userInput}"
+Questions you can ask:
+${template.questions.join('\n')}
 
-Generate a polite, relevant response.
+Desired Outcome:
+${template.desiredOutcome}
+---
+
+Your job is to generate a professional, friendly, and natural **spoken response** that:
+- Greets the customer.
+- Introduces the purpose of the call clearly.
+- Mentions key benefits or value points from the description.
+- Optionally ask 1–2 relevant questions from the list.
+- Move toward the desired outcome.
+
+Avoid sounding robotic or generic. Speak as if you're a human agent.
+
+Respond as if this is your **first message to the customer on the call**.
 `;
+
 
 
   
@@ -69,7 +69,14 @@ Generate a polite, relevant response.
       ],
     });
 
-    const result = await model.generateContent({ contents: [{ role: "user", parts: [{ text: systemPrompt }] }] });
+const result = await model.generateContent({
+  contents: [
+    {
+      role: "user",
+      parts: [{ text: systemPrompt }],
+    },
+  ],
+});
     const response = await result.response;
     const reply = response.text().trim();
 

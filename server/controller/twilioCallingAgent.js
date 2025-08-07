@@ -39,19 +39,19 @@ const twilioCallingAgents = async (req, res) => {
 
   const phoneNumbers = req.body.phoneNumbers || [];
   const fromTwilio = process.env.TWILIO_PHONE_NUMBER;
-  const transcript = req.body.transcript;
+  const template = req.body.template;
 
   const results = [];
 
   for (const number of phoneNumbers) {
     try {
-      const { intent, entities } = await extractIntentEntities(transcript);
+      const { intent, entities } = await extractIntentEntities(template);
 
       const twimlUrl = await createTwimlForIntent(
         number.replace("+", ""),
         intent,
         entities,
-        transcript
+        template
       );
       console.log("twimlAudio", twimlUrl);
 

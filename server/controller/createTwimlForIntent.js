@@ -11,10 +11,10 @@ if (!fs.existsSync(publicAudioPath)) {
 
 console.log("📁 Directory created (if not existed):", publicAudioPath);
 
-const createTwimlForIntent = async (sessionId, intent, entities, transcript) => {
+const createTwimlForIntent = async (sessionId, intent, entities, template) => {
   console.log("📞 createTwimlForIntent called");
 
-  const text = await require('../dialogueManager')(sessionId, intent, entities, transcript);
+  const text = await require('../dialogueManager')(sessionId, intent, entities, template);
   console.log("📝 Text to synthesize:", text);
 
   const audioBuffer = await synthesizeSpeech(text);
