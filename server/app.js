@@ -44,6 +44,9 @@ app.use(cors({
 
 app.use(express.json());
 
+// ✅ URL-encoded body parser (for Twilio webhooks)
+app.use(express.urlencoded({ extended: false }));
+
 app.use('/tts-audio', express.static(path.join(__dirname, 'public/tts-audio')));
 
 
