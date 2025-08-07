@@ -10,6 +10,22 @@ const router = express.Router();
 
 router.post('/twilio-calling-agent', twilioCallingAgents );
 
+function wrapWithSSML(text) {
+  return `
+    <speak>
+      <prosody rate="slow">
+        ${text
+          .split('.')
+          .map(sentence => sentence.trim())
+          .filter(Boolean)
+          .map(sentence => `${sentence}. <break time="700ms"/>`)
+          .join(' ')}
+      </prosody>
+    </speak>
+  `;
+}
+
+
 router.post('/handle-user-response', async (req, res) => {
   const speechResult = req.body.SpeechResult; // User's voice turned into text
   const caller = req.body.From;
@@ -21,8 +37,10 @@ router.post('/handle-user-response', async (req, res) => {
   const { intent, entities } = await extractIntentEntities(speechResult);
   const responseText = await getDynamicResponse(caller, intent, entities, speechResult);
 
+   const ssmlResponse = wrapWithSSML(responseText);
+
   const twiml = new twilio.twiml.VoiceResponse();
-  twiml.say(responseText);
+  twiml.say({ voice: 'Polly.Aditi', language: 'en-IN', ssml: true }, ssmlResponse);
 
   // Gather again for continuous interaction
   twiml.gather({
