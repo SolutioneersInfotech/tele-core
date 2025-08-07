@@ -44,13 +44,7 @@ app.use(cors({
 
 app.use(express.json());
 
-app.use('/tts-audio', (req, res, next) => {
-  if (req.url.endsWith('.xml')) {
-    res.setHeader('Content-Type', 'application/xml');
-  }
-  next();
-}, express.static(path.join(__dirname, 'public/tts-audio')));
-
+app.use('/tts-audio', express.static(path.join(__dirname, 'public/tts-audio')));
 
 
 // Directory Setup
