@@ -14,8 +14,9 @@ async function synthesizeSpeech(text) {
 
   const request = {
     input: { text },
-    voice: { languageCode: 'en-US', ssmlGender: 'FEMALE' },
-    audioConfig: { audioEncoding: 'MP3' }
+    voice: { languageCode: 'en-US', ssmlGender: 'MALE' , name: 'en-US-Wavenet-D', },
+    audioConfig: { audioEncoding: 'MP3' , speakingRate: 1.0,         // Optional: Adjust speed
+    pitch: 0.0,  }
   };
 
   const [response] = await client.synthesizeSpeech(request);
