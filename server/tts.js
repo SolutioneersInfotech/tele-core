@@ -4,9 +4,10 @@ const path = require('path');
 const getSecretPath = require('./utils/getSecretPath');
 require('dotenv').config();
 
-const client = new textToSpeech.TextToSpeechClient({
-  keyFilename: 'striped-device-456606-s4-d08d63972d53.json'
-});
+const credentials = JSON.parse(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON);
+
+const client = new textToSpeech.TextToSpeechClient({ credentials });
+
 
 async function synthesizeSpeech(text) {
   const request = {

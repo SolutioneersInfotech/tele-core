@@ -8,10 +8,9 @@ const { addMessage } = require('./memory'); // ✅ Import memory logging
 const getSecretPath = require('./utils/getSecretPath');
 require('dotenv').config();
 
+const credentials = JSON.parse(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON);
 
-const speechClient = new speech.SpeechClient({
-    keyFilename: getSecretPath('striped-device-456606-s4-d08d63972d53.json')
-});
+const speechClient = new speech.SpeechClient({ credentials });
 
 const uploadsDir = path.join(__dirname, 'uploads');
 
