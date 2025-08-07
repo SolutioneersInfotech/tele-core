@@ -8,14 +8,31 @@ const credentials = JSON.parse(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON);
 
 const client = new textToSpeech.TextToSpeechClient({ credentials });
 
+function wrapWithSSML(text) {
+  return `
+    <speak>
+      <prosody rate="slow">
+        ${text
+          .split('.')
+          .map(sentence => sentence.trim())
+          .filter(Boolean)
+          .map(sentence => `${sentence}. <break time="700ms"/>`)
+          .join(' ')}
+      </prosody>
+    </speak>
+  `;
+}
+
 
 async function synthesizeSpeech(text) {
   console.log("🧠 Sending to Google TTS:", text);
 
+  const ssmlText = wrapWithSSML(text);
+
   const request = {
-    input: { text },
-    voice: { languageCode: 'en-US', ssmlGender: 'MALE' , name: 'en-US-Wavenet-D', },
-    audioConfig: { audioEncoding: 'MP3' , speakingRate: 1.0,         // Optional: Adjust speed
+    input: { ssml: ssmlText },
+    voice: { languageCode: 'en-IN', ssmlGender: 'FEMALE' , name: 'en-IN-Wavenet-C', },
+    audioConfig: { audioEncoding: 'MP3' , speakingRate: 0.9,         // Optional: Adjust speed
     pitch: 0.0,  }
   };
 
