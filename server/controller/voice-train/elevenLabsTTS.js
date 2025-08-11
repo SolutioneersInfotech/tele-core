@@ -28,7 +28,7 @@ async function elevenLabsTTS(text) {
     }
   );
 
-  const buffer = await response.arrayBuffer();
+  const arrayBuffer = await response.arrayBuffer();
   const textPreview = Buffer.from(arrayBuffer).toString('utf8');
 if (textPreview.startsWith('{')) {
   throw new Error(`ElevenLabs API returned error: ${textPreview}`);
