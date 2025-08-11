@@ -3,14 +3,14 @@ const path = require('path');
 const synthesizeSpeech = require('../tts');
 const elevenLabsTTS = require('./voice-train/elevenLabsTTS')
 
-const publicAudioPath = path.join(__dirname, '../public/tts-audio');
+// const publicAudioPath = path.join(__dirname, '../public/tts-audio');
 
-if (!fs.existsSync(publicAudioPath)) {
-  console.log("📁 Directory doesn't exist. Creating:", publicAudioPath);
-  fs.mkdirSync(publicAudioPath, { recursive: true });
-}
+// if (!fs.existsSync(publicAudioPath)) {
+//   console.log("📁 Directory doesn't exist. Creating:", publicAudioPath);
+//   fs.mkdirSync(publicAudioPath, { recursive: true });
+// }
 
-console.log("📁 Directory created (if not existed):", publicAudioPath);
+// console.log("📁 Directory created (if not existed):", publicAudioPath);
 
 const createTwimlForIntent = async (sessionId, intent, entities, template) => {
   console.log("📞 createTwimlForIntent called");
@@ -27,21 +27,26 @@ const createTwimlForIntent = async (sessionId, intent, entities, template) => {
   console.log("🔊 Audio buffer :", audioBuffer);
 
   const filename = `${sessionId}_${Date.now()}.mp3`;
-  const filepath = path.join(publicAudioPath, filename);
-  console.log("📁 Writing to:", filepath);
 
-  if (!fs.existsSync(publicAudioPath)) {
-  console.error("❌ Target directory does not exist:", publicAudioPath);
-  return null;
-}
-
-  fs.writeFileSync(filepath, audioBuffer);
-  console.log("✅ File written successfully!");
+  const playbackData = await uploadToVdoCipher(audioBuffer, filename);
 
 
-  const publicUrl = `https://tele-core-production.up.railway.app/tts-audio/${filename}`;
+//   const filepath = path.join(publicAudioPath, filename);
+//   console.log("📁 Writing to:", filepath);
 
-    return publicUrl;
+//   if (!fs.existsSync(publicAudioPath)) {
+//   console.error("❌ Target directory does not exist:", publicAudioPath);
+//   return null;
+// }
+
+//   fs.writeFileSync(filepath, audioBuffer);
+//   console.log("✅ File written successfully!");
+
+  // const publicUrl = `https://tele-core-production.up.railway.app/tts-audio/${filename}`;
+
+  //   return publicUrl;
+
+  return playbackData;
 
 
  const twiml = [
