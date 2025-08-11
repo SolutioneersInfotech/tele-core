@@ -16,7 +16,7 @@ router.post('/twilio-calling-agent', twilioCallingAgents );
 function wrapWithSSML(text) {
   return `
     <speak>
-      <prosody rate="slow">
+      <prosody rate="slow"> 
         ${text
           .split('.')
           .map(sentence => sentence.trim())

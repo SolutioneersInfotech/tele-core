@@ -24,6 +24,7 @@ const createTwimlForIntent = async (sessionId, intent, entities, template) => {
   const audioBuffer = await elevenLabsTTS(text);
 
   console.log("🔊 Audio buffer length:", audioBuffer?.length);
+  console.log("🔊 Audio buffer :", audioBuffer);
 
   const filename = `${sessionId}_${Date.now()}.mp3`;
   const filepath = path.join(publicAudioPath, filename);
