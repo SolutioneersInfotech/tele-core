@@ -29,7 +29,12 @@ async function elevenLabsTTS(text) {
   );
 
   const buffer = await response.arrayBuffer();
-  return buffer;
+  const textPreview = Buffer.from(arrayBuffer).toString('utf8');
+if (textPreview.startsWith('{')) {
+  throw new Error(`ElevenLabs API returned error: ${textPreview}`);
+}
+
+return Buffer.from(arrayBuffer);
 }
 
 module.exports=elevenLabsTTS;
