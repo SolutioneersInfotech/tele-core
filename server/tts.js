@@ -6,6 +6,7 @@ require('dotenv').config();
 
 const credentials = JSON.parse(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON);
 
+
 const client = new textToSpeech.TextToSpeechClient({ credentials });
 
 function wrapWithSSML(text) {

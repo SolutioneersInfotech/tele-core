@@ -3,10 +3,13 @@ const twilioCallingAgents = require('./controller/twilioCallingAgent');
 const twilio = require('twilio');
 const extractIntentEntities = require('./nlu');
 const getDynamicResponse = require('./dialogueManager');
+const trainVoice = require('./controller/voice-train/voiceTrain');
+const upload = require('./utils/multer');
 
 
 
 const router = express.Router();
+
 
 router.post('/twilio-calling-agent', twilioCallingAgents );
 
@@ -67,4 +70,7 @@ router.get('/twiml-play', (req, res) => {
 });
 
 
-module.exports=router;
+router.post("/train-voice", upload.single("file"), trainVoice);
+
+
+module.exports=router; 

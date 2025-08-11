@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const synthesizeSpeech = require('../tts');
+const elevenLabsTTS = require('./voice-train/elevenLabsTTS')
 
 const publicAudioPath = path.join(__dirname, '../public/tts-audio');
 
@@ -17,9 +18,12 @@ const createTwimlForIntent = async (sessionId, intent, entities, template) => {
   const text = await require('../dialogueManager')(sessionId, intent, entities, template);
   console.log("📝 Text to synthesize:", text);
 
-  const audioBuffer = await synthesizeSpeech(text);
-  console.log("🔊 Audio buffer length:", audioBuffer?.length);
+  // const audioBuffer = await synthesizeSpeech(text);
+  // console.log("🔊 Audio buffer length:", audioBuffer?.length);
 
+  const audioBuffer = await elevenLabsTTS(text);
+
+  console.log("🔊 Audio buffer length:", audioBuffer?.length);
 
   const filename = `${sessionId}_${Date.now()}.mp3`;
   const filepath = path.join(publicAudioPath, filename);
