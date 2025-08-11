@@ -1,7 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 const synthesizeSpeech = require('../tts');
-const elevenLabsTTS = require('./voice-train/elevenLabsTTS')
+const elevenLabsTTS = require('./voice-train/elevenLabsTTS');
+const uploadAudioToVdoCipher = require('./voice-train/uploadAudioToVdoCipher');
 
 // const publicAudioPath = path.join(__dirname, '../public/tts-audio');
 
@@ -28,7 +29,7 @@ const createTwimlForIntent = async (sessionId, intent, entities, template) => {
 
   const filename = `${sessionId}_${Date.now()}.mp3`;
 
-  const playbackData = await uploadToVdoCipher(audioBuffer, filename);
+  const playbackData = await uploadAudioToVdoCipher(audioBuffer, filename);
 
 
 //   const filepath = path.join(publicAudioPath, filename);
