@@ -46,6 +46,8 @@ router.post('/handle-user-response', async (req, res) => {
 const audioUrl = await elevenLabsTTS(responseText); 
   // yeh function tum likhoge, jo audio ko generate karke kisi URL par host karega
 
+  console.log("audioUrl", audioUrl);
+  
   // Twilio Response
   const twiml = new twilio.twiml.VoiceResponse();
 
