@@ -4,14 +4,14 @@ const synthesizeSpeech = require('../tts');
 const elevenLabsTTS = require('./voice-train/elevenLabsTTS');
 const uploadAudioToVdoCipher = require('./voice-train/uploadAudioToVdoCipher');
 
-// const publicAudioPath = path.join(__dirname, '../public/tts-audio');
+const publicAudioPath = path.join(__dirname, '../public/tts-audio');
 
-// if (!fs.existsSync(publicAudioPath)) {
-//   console.log("📁 Directory doesn't exist. Creating:", publicAudioPath);
-//   fs.mkdirSync(publicAudioPath, { recursive: true });
-// }
+if (!fs.existsSync(publicAudioPath)) {
+  console.log("📁 Directory doesn't exist. Creating:", publicAudioPath);
+  fs.mkdirSync(publicAudioPath, { recursive: true });
+}
 
-// console.log("📁 Directory created (if not existed):", publicAudioPath);
+console.log("📁 Directory created (if not existed):", publicAudioPath);
 
 const createTwimlForIntent = async (sessionId, intent, entities, template) => {
   console.log("📞 createTwimlForIntent called");
