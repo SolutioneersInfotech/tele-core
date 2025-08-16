@@ -29,25 +29,28 @@ const createTwimlForIntent = async (sessionId, intent, entities, template) => {
 
   const filename = `${sessionId}_${Date.now()}.mp3`;
 
-  const playbackData = await uploadAudioToVdoCipher(audioBuffer, filename);
+  // const playbackURL = await uploadAudioToVdoCipher(audioBuffer, filename);
 
 
-//   const filepath = path.join(publicAudioPath, filename);
-//   console.log("📁 Writing to:", filepath);
+  const filepath = path.join(publicAudioPath, filename);
+  console.log("📁 Writing to:", filepath);
 
-//   if (!fs.existsSync(publicAudioPath)) {
-//   console.error("❌ Target directory does not exist:", publicAudioPath);
-//   return null;
-// }
+  if (!fs.existsSync(publicAudioPath)) {
+  console.error("❌ Target directory does not exist:", publicAudioPath);
+  return null;
+}
 
-//   fs.writeFileSync(filepath, audioBuffer);
-//   console.log("✅ File written successfully!");
+  fs.writeFileSync(filepath, audioBuffer);
+  console.log("✅ File written successfully!");
 
-  // const publicUrl = `https://tele-core-production.up.railway.app/tts-audio/${filename}`;
+  const publicUrl = `https://tele-core-production.up.railway.app/tts-audio/${filename}`;
 
-  //   return publicUrl;
+    return publicUrl;
 
-  return playbackData;
+  // console.log("playbackURL", playbackURL);
+  
+
+  // return playbackURL;
 
 
  const twiml = [

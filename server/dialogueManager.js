@@ -16,7 +16,7 @@ You're about to make a call using the following script template:
 ---
 Title: ${template.title}
 Type: ${template.type}
-Description: ${template.description}
+Description: ${template.description} 
 
 Call Context:
 ${template.callContext}
