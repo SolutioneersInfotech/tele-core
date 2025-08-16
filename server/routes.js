@@ -42,17 +42,23 @@ router.post('/handle-user-response', async (req, res) => {
 
    const ssmlResponse = wrapWithSSML(responseText);
 
-  const twiml = new twilio.twiml.VoiceResponse();
-  twiml.say({ voice: 'Polly.Aditi', language: 'en-IN', ssml: true }, ssmlResponse);
+const audioUrl = await generateTTSWithElevenLabs(responseText); 
+  // yeh function tum likhoge, jo audio ko generate karke kisi URL par host karega
 
-  // Gather again for continuous interaction
-  twiml.gather({
+  // Twilio Response
+  const twiml = new twilio.twiml.VoiceResponse();
+
+  // Gather again for continuous conversation
+  const gather = twiml.gather({
     input: 'speech dtmf',
     bargeIn: true,
     action: 'https://tele-core-production.up.railway.app/api/handle-user-response',
     method: 'POST',
     timeout: 5,
-  }).say("Please tell me more.");
+  });
+
+  // 🎧 Play ElevenLabs audio instead of say
+  gather.play(audioUrl);
 
   res.type('text/xml');
   res.send(twiml.toString());
