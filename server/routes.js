@@ -5,6 +5,7 @@ const extractIntentEntities = require('./nlu');
 const getDynamicResponse = require('./dialogueManager');
 const trainVoice = require('./controller/voice-train/voiceTrain');
 const upload = require('./utils/multer');
+const elevenLabsTTS = require('./controller/voice-train/elevenLabsTTS');
 
 
 
@@ -42,7 +43,7 @@ router.post('/handle-user-response', async (req, res) => {
 
    const ssmlResponse = wrapWithSSML(responseText);
 
-const audioUrl = await generateTTSWithElevenLabs(responseText); 
+const audioUrl = await elevenLabsTTS(responseText); 
   // yeh function tum likhoge, jo audio ko generate karke kisi URL par host karega
 
   // Twilio Response
