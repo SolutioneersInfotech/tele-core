@@ -6,6 +6,8 @@ const getDynamicResponse = require('./dialogueManager');
 const trainVoice = require('./controller/voice-train/voiceTrain');
 const upload = require('./utils/multer');
 const elevenLabsTTS = require('./controller/voice-train/elevenLabsTTS');
+const path = require('path');
+
 
 
 
@@ -41,12 +43,40 @@ router.post('/handle-user-response', async (req, res) => {
   const { intent, entities } = await extractIntentEntities(speechResult);
   const responseText = await getDynamicResponse(caller, intent, entities, speechResult);
 
-   const ssmlResponse = wrapWithSSML(responseText);
+  //  const ssmlResponse = wrapWithSSML(responseText);
 
-const audioUrl = await elevenLabsTTS(responseText); 
+const audioBuffer = await elevenLabsTTS(responseText); 
   // yeh function tum likhoge, jo audio ko generate karke kisi URL par host karega
 
-  console.log("audioUrl", audioUrl);
+    console.log("🔊 Audio buffer length:", audioBuffer?.length);
+    console.log("🔊 Audio buffer :", audioBuffer);
+  
+    const filename = `${sessionId}_${Date.now()}.mp3`;
+  
+    // const playbackURL = await uploadAudioToVdoCipher(audioBuffer, filename);
+
+    const publicAudioPath = path.join(__dirname, '../public/tts-audio');
+    
+    if (!fs.existsSync(publicAudioPath)) {
+      console.log("📁 Directory doesn't exist. Creating:", publicAudioPath);
+      fs.mkdirSync(publicAudioPath, { recursive: true });
+    }
+    
+    console.log("📁 Directory created (if not existed):", publicAudioPath);
+  
+  
+    const filepath = path.join(publicAudioPath, filename);
+    console.log("📁 Writing to:", filepath);
+  
+    if (!fs.existsSync(publicAudioPath)) {
+    console.error("❌ Target directory does not exist:", publicAudioPath);
+    return null;
+  }
+  
+    fs.writeFileSync(filepath, audioBuffer);
+    console.log("✅ File written successfully!");
+  
+    const publicUrl = `https://tele-core-production.up.railway.app/tts-audio/${filename}`;
   
   // Twilio Response
   const twiml = new twilio.twiml.VoiceResponse();
@@ -61,7 +91,7 @@ const audioUrl = await elevenLabsTTS(responseText);
   });
 
   // 🎧 Play ElevenLabs audio instead of say
-  gather.play(audioUrl);
+  gather.play(publicUrl);
 
   res.type('text/xml');
   res.send(twiml.toString());
