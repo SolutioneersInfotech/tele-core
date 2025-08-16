@@ -41,6 +41,8 @@ router.post('/handle-user-response', async (req, res) => {
   
 
   const { intent, entities } = await extractIntentEntities(speechResult);
+
+
   const responseText = await getDynamicResponse(caller, intent, entities, speechResult);
 
   //  const ssmlResponse = wrapWithSSML(responseText);
@@ -51,7 +53,7 @@ const audioBuffer = await elevenLabsTTS(responseText);
     console.log("🔊 Audio buffer length:", audioBuffer?.length);
     console.log("🔊 Audio buffer :", audioBuffer);
   
-    const filename = `${sessionId}_${Date.now()}.mp3`;
+    const filename = `${caller}_${Date.now()}.mp3`;
   
     // const playbackURL = await uploadAudioToVdoCipher(audioBuffer, filename);
 
