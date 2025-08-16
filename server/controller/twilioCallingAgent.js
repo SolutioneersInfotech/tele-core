@@ -85,6 +85,7 @@ const twilioCallingAgents = async (req, res) => {
         twiml: response.toString(),
         to: number,
         from: fromTwilio,
+        record: "record-from-answer-dual"
       });
 
       console.log(`✅ Call to ${number} started - SID: ${call.sid}`);
