@@ -50,7 +50,7 @@ const twilioCallingAgents = async (req, res) => {
       const twimlUrl = await createTwimlForIntent(
         number.replace("+", ""),
         intent,
-        entities, 
+        entities,
         template
       );
       console.log("twimlAudio", twimlUrl);
@@ -85,7 +85,9 @@ const twilioCallingAgents = async (req, res) => {
         twiml: response.toString(),
         to: number,
         from: fromTwilio,
-        record: "record-from-answer-dual"
+        record: true,
+        recordingChannels: "dual",
+        recordingTrack: "both",
       });
 
       console.log(`✅ Call to ${number} started - SID: ${call.sid}`);
