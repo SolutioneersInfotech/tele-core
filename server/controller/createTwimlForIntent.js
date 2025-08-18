@@ -11,8 +11,6 @@ if (!fs.existsSync(publicAudioPath)) {
   fs.mkdirSync(publicAudioPath, { recursive: true });
 }
 
-console.log("📁 Directory created (if not existed):", publicAudioPath);
-
 const createTwimlForIntent = async (sessionId, intent, entities, template) => {
   console.log("📞 createTwimlForIntent called");
 

@@ -8,6 +8,8 @@ const upload = require('./utils/multer');
 const elevenLabsTTS = require('./controller/voice-train/elevenLabsTTS');
 const path = require('path');
 const fs = require('fs');
+const twilioCallRecordings = require('./controller/twiliocallrecordings');
+const playRecording = require('./controller/playRecordings');
 
 
 
@@ -97,6 +99,9 @@ router.post('/handle-user-response', async (req, res) => {
     res.type('text/xml').send(fail.toString());
   }
 });
+
+router.get('/twilio-call-recordings', twilioCallRecordings);
+router.get('/play-recordings/:sid', playRecording);
 
 
 // router.post('/handle-user-response', async (req, res) => {
