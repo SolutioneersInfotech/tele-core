@@ -4,6 +4,8 @@ const elevenLabsTTS = require("./voice-train/elevenLabsTTS");
 const twilio = require('twilio');
 const path = require('path');
 const fs = require('fs');
+const extractSpeechIntentEntities = require("../utils/extractSpeechIntentEntities");
+const generateResponseFromIntent = require("../utils/generateResponseFromIntent");
 
 
 const userResponse = async (req, res) => {
@@ -31,8 +33,10 @@ const userResponse = async (req, res) => {
     }
 
     // NLU + DM
-    const { intent, entities } = await extractIntentEntities(speechResult);
-    const responseText = await getDynamicResponse(caller, intent, entities, speechResult);
+    const { intent, entities } = await extractSpeechIntentEntities(speechResult);
+    console.log("extractSpeechIntentEntities", intent , entities);
+    
+    const responseText = await generateResponseFromIntent(caller, intent, entities, speechResult);
 
     // TTS with ElevenLabs → save to /public/tts-audio
     const audioBuffer = await elevenLabsTTS(responseText);
