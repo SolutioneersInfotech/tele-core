@@ -36,6 +36,12 @@ Do NOT mention "intent" or "entities" explicitly. Just use them to guide your re
         ],
       }));
 
+    // Add system prompt as first user message
+    messages.unshift({
+      role: 'user',
+      parts: [{ text: systemPrompt }],
+    });
+
     // Push the latest user input with intent/entities context
     messages.push({
       role: 'user',
@@ -51,13 +57,7 @@ Now respond naturally like a telecaller agent.`,
 
     // 🤖 Generate AI response
     const result = await model.generateContent({
-      contents: [
-        {
-          role: 'system',
-          parts: [{ text: systemPrompt }],
-        },
-        ...messages,
-      ],
+      contents: messages,
     });
 
     const response = await result.response;
