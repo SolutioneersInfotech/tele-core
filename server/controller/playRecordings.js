@@ -1,7 +1,6 @@
 const { default: axios } = require("axios");
 
 const playRecording = async (req, res) => {
-    console.log("hhhguvagvgjavgjvjghvjhv sjh hja sa ");
     
   try {
     const recordingSid = req.params.sid;
