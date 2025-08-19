@@ -4,8 +4,6 @@ const elevenLabsTTS = require("./voice-train/elevenLabsTTS");
 const twilio = require('twilio');
 const path = require('path');
 const fs = require('fs');
-const extractSpeechIntentEntities = require("../utils/extractSpeechIntentEntities");
-const generateResponseFromIntent = require("../utils/processUserSpeech");
 const processUserSpeech = require("../utils/processUserSpeech");
 
 
