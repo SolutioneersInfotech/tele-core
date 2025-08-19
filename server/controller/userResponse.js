@@ -5,7 +5,8 @@ const twilio = require('twilio');
 const path = require('path');
 const fs = require('fs');
 const extractSpeechIntentEntities = require("../utils/extractSpeechIntentEntities");
-const generateResponseFromIntent = require("../utils/generateResponseFromIntent");
+const generateResponseFromIntent = require("../utils/processUserSpeech");
+const processUserSpeech = require("../utils/processUserSpeech");
 
 
 const userResponse = async (req, res) => {
@@ -31,15 +32,15 @@ const userResponse = async (req, res) => {
       res.type('text/xml').send(reprompt.toString());
       return;
     }
-
-    // NLU + DM
-    const { intent, entities } = await extractSpeechIntentEntities(speechResult);
-    console.log("extractSpeechIntentEntities", intent , entities);
     
-    const responseText = await generateResponseFromIntent(caller, intent, entities, speechResult);
+  const { intent, entities, reply } = await processUserSpeech(sessionId, speechResult);
+
+  console.log("👉 Intent:", intent);
+  console.log("👉 Entities:", entities);
+  console.log("👉 Reply:", reply);
 
     // TTS with ElevenLabs → save to /public/tts-audio
-    const audioBuffer = await elevenLabsTTS(responseText);
+    const audioBuffer = await elevenLabsTTS(reply);
     const dir = path.join(__dirname, '../public/tts-audio');
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
