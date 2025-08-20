@@ -49,6 +49,9 @@ app.use(express.urlencoded({ extended: false }));
 
 app.use('/tts-audio', express.static(path.join(__dirname, 'public/tts-audio')));
 
+console.log("📂 Serving static files from:", path.join(__dirname, 'public/tts-audio'));
+
+
 
 // Directory Setup
 const uploadsDir = path.join(__dirname, 'uploads');
