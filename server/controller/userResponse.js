@@ -12,6 +12,7 @@ const userResponse = async (req, res) => {
     // Twilio sends x-www-form-urlencoded
     const speechResult = (req.body.SpeechResult || '').trim();
     const caller = req.body.From || 'unknown';
+    const sessionId = caller.replace(/\W+/g, '');
 
     console.log('🎤 SpeechResult:', speechResult);
 
@@ -24,7 +25,7 @@ const userResponse = async (req, res) => {
         speechTimeout: 'auto',
         action: 'https://tele-core-production.up.railway.app/api/handle-user-response',
         method: 'POST',
-        timeout: 6,
+        timeout: 2,
       });
       g.say('I did not catch that. Please speak after the beep.');
       res.type('text/xml').send(reprompt.toString());
@@ -56,7 +57,7 @@ const userResponse = async (req, res) => {
       speechTimeout: 'auto',
       action: 'https://tele-core-production.up.railway.app/api/handle-user-response',
       method: 'POST',
-      timeout: 6,
+      timeout: 2,
     });
     g.play({ bargeIn: true }, publicUrl);
 
