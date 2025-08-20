@@ -72,8 +72,7 @@ const twilioCallingAgents = async (req, res) => {
           "https://tele-core-production.up.railway.app/api/handle-user-response",
         method: "POST",
         numDigits: 1,
-        speechTimeout: "auto",
-        timeout: 2,
+        timeout: 3,
       });
       gather.play(twimlUrl);
 
