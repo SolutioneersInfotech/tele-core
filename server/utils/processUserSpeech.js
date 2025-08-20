@@ -13,6 +13,22 @@ const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
  */
 async function processUserSpeech(sessionId, speechResult) {
   try {
+
+    const BUSY_KEYWORDS = ["i am busy", "call later", "not free", "abhi time nahi hai"];
+    if (BUSY_KEYWORDS.some(kw => speechResult.toLowerCase().includes(kw))) {
+      const parsed = {
+        intent: "busy_intent",
+        entities: {},
+        reply: "Okay, what time should I call you?"
+      };
+
+      // 💾 Save conversation
+      addMessage(sessionId, "user", speechResult);
+      addMessage(sessionId, "model", parsed.reply);
+
+      return parsed;
+    }
+
     // 📝 Load conversation history (to maintain context)
     const history = getHistory(sessionId)
       .filter(entry => entry.role === "user" || entry.role === "model")

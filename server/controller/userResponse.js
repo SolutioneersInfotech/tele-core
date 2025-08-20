@@ -21,11 +21,10 @@ const userResponse = async (req, res) => {
   "goodbye",
   "hang up",
   "hanging up",
-  "see you",
   "talk later",
   "disconnect",
   "end call",
-  "stop talking"
+  "stop talking",
 ];
 
  if (EXIT_KEYWORDS.some(kw => speechResult.includes(kw))) {
