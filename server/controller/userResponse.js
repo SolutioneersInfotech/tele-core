@@ -16,6 +16,27 @@ const userResponse = async (req, res) => {
 
     console.log('🎤 SpeechResult:', speechResult);
 
+    const EXIT_KEYWORDS = [
+  "bye",
+  "goodbye",
+  "hang up",
+  "hanging up",
+  "see you",
+  "talk later",
+  "disconnect",
+  "end call",
+  "stop talking"
+];
+
+ if (EXIT_KEYWORDS.some(kw => speechResult.includes(kw))) {
+      console.log("☎️ User wants to hang up → ending call.");
+      const hangupTwiml = new twilio.twiml.VoiceResponse();
+      hangupTwiml.say("Alright, thank you for your time. Goodbye!");
+      hangupTwiml.hangup();
+      res.type('text/xml').send(hangupTwiml.toString());
+      return;
+    }
+
     // If nothing heard, reprompt
     if (!speechResult) {
       const reprompt = new twilio.twiml.VoiceResponse();
