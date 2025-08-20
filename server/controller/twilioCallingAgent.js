@@ -58,6 +58,10 @@ const twilioCallingAgents = async (req, res) => {
 
       console.log("fromTwilio", fromTwilio);
 
+      if (!accountSid || !authToken || !fromTwilio) {
+  throw new Error("Missing Twilio credentials. Check environment variables.");
+}
+
       const call = await client.calls.create({
         twiml: response.toString(),
         to: number,
