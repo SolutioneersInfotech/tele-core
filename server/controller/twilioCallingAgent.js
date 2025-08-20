@@ -69,7 +69,7 @@ const twilioCallingAgents = async (req, res) => {
         // reply,
       });
     } catch (err) {
-      console.error(`❌ Failed to call ${number}:`, err.message);
+      console.error(`❌ Failed to call ${number}:`, err);
       results.push({
         number,
         error: err.message,
