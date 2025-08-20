@@ -90,3 +90,4 @@ const result = await model.generateContent({
 }
 
 module.exports = getDynamicResponse;
+ 
