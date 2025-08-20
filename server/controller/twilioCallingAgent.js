@@ -7,10 +7,15 @@ const VoiceResponse = require("twilio").twiml.VoiceResponse;
 const twilioCallingAgents = async (req, res) => {
   const accountSid = process.env.TWILIO_ACCOUNT_SID;
   const authToken = process.env.TWILIO_AUTH_TOKEN;
+  console.log("accountSid",accountSid);
+  console.log("authToken",authToken);
+  
   const client = require("twilio")(accountSid, authToken);
 
   const phoneNumbers = req.body.phoneNumbers || [];
   const fromTwilio = process.env.TWILIO_PHONE_NUMBER;
+  console.log("fromTwilio",fromTwilio);
+  
   const template = req.body.template;
 
   const results = [];
