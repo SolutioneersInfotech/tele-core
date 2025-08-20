@@ -1,31 +1,3 @@
-// const twilioCallingAgents = async (req, res) => {
-//   const accountSid = process.env.TWILIO_ACCOUNT_SID;
-//   const authToken = process.env.TWILIO_AUTH_TOKEN;
-//   const client = require("twilio")(accountSid, authToken);
-
-//   const phoneNumbers = ["+919336741568"]; // your list
-//   const fromTwilio = process.env.TWILIO_PHONE_NUMBER; // your Twilio number
-//   const twimlUrl = "https://handler.twilio.com/twiml/your_twiml_bin_or_url";
-
-//   console.log("accountSid", accountSid);
-//   console.log("authToken", authToken);
-//   console.log("fromTwilio", fromTwilio);
-
-//   phoneNumbers.forEach(async (to) => {
-//     try {
-//       const call = await client.calls.create({
-//         url: twimlUrl,
-//         to: to,
-//         from: fromTwilio,
-//       });
-//       console.log(`Call initiated to ${to} - SID: ${call.sid}`);
-//     } catch (error) {
-//       console.error(`Failed to call ${to}:`, error.message);
-//     }
-//   });
-// };
-
-// module.exports = twilioCallingAgents;
 
 const createTwimlForIntent = require("./createTwimlForIntent");
 const extractIntentEntities = require("../nlu");
