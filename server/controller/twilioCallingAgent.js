@@ -44,7 +44,6 @@ const twilioCallingAgents = async (req, res) => {
       const response = new VoiceResponse();
       const gather = response.gather({
         input: "speech dtmf",
-        bargeIn: true,
         action:
           "https://tele-core-production.up.railway.app/api/handle-user-response",
         method: "POST",
