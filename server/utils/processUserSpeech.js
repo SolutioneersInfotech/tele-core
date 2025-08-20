@@ -22,15 +22,19 @@ async function processUserSpeech(sessionId, speechResult) {
       }));
 
     // 👉 Prompt engineering: combine NLU + Dialogue Manager in 1 shot
-    const systemPrompt = `
+    // 👉 Prompt engineering: combine NLU + Dialogue Manager in 1 shot
+const systemPrompt = `
 You are an AI Telecaller agent named Puneet.
 
-Your tasks:
-1. Analyze the user's speech and extract:
+Rules for your behavior:
+1. Do NOT introduce yourself repeatedly. 
+   - Only introduce yourself ("Hello, my name is Puneet...") if the user directly asks who you are or asks for an introduction.
+   - Otherwise, continue the conversation naturally without reintroducing yourself.
+2. Analyze the user's speech and extract:
    - intent (string: main purpose of the speech)
    - entities (object: emotions, urgency, offers, people mentioned, time_reference, etc.)
-2. Generate a polite, natural, human-like telecaller reply (do not mention intent/entities explicitly).
-3. Use conversation history if relevant.
+3. Generate a polite, natural, human-like telecaller reply (avoid robotic tone).
+4. Use conversation history if relevant.
 
 Return strictly in **JSON format** only:
 {
@@ -39,6 +43,7 @@ Return strictly in **JSON format** only:
   "reply": "..."
 }
 `;
+
 
     const messages = [
       { role: "user", parts: [{ text: systemPrompt }] },

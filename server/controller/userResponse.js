@@ -25,7 +25,7 @@ const userResponse = async (req, res) => {
         speechTimeout: 'auto',
         action: 'https://tele-core-production.up.railway.app/api/handle-user-response',
         method: 'POST',
-        timeout: 2,
+        timeout: 3,
       });
       g.say('I did not catch that. Please speak after the beep.');
       res.type('text/xml').send(reprompt.toString());
