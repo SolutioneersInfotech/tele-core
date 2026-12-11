@@ -4,10 +4,17 @@ const path = require('path');
 const getSecretPath = require('./utils/getSecretPath');
 require('dotenv').config();
 
-const credentials = JSON.parse(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON);
-
-
-const client = new textToSpeech.TextToSpeechClient({ credentials });
+let client = null;
+function getTtsClient() {
+  if (client) return client;
+  const raw = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON;
+  if (!raw) {
+    throw new Error('GOOGLE_APPLICATION_CREDENTIALS_JSON is not configured.');
+  }
+  const credentials = JSON.parse(raw);
+  client = new textToSpeech.TextToSpeechClient({ credentials });
+  return client;
+}
 
 function wrapWithSSML(text) {
   return `
@@ -37,7 +44,7 @@ async function synthesizeSpeech(text) {
     pitch: 0.0,  }
   };
 
-  const [response] = await client.synthesizeSpeech(request);
+  const [response] = await getTtsClient().synthesizeSpeech(request);
 
   return response.audioContent; // Return raw MP3 buffer
 }

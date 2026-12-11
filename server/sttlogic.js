@@ -8,9 +8,17 @@ const { addMessage } = require('./memory'); // ✅ Import memory logging
 const getSecretPath = require('./utils/getSecretPath');
 require('dotenv').config();
 
-const credentials = JSON.parse(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON);
-
-const speechClient = new speech.SpeechClient({ credentials });
+let speechClient = null;
+function getSpeechClient() {
+  if (speechClient) return speechClient;
+  const raw = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON;
+  if (!raw) {
+    throw new Error('GOOGLE_APPLICATION_CREDENTIALS_JSON is not configured.');
+  }
+  const credentials = JSON.parse(raw);
+  speechClient = new speech.SpeechClient({ credentials });
+  return speechClient;
+}
 
 const uploadsDir = path.join(__dirname, 'uploads');
 
@@ -31,7 +39,7 @@ const handleAudioUpload = async (req, res) => {
       }
     };
 
-    const [response] = await speechClient.recognize(request);
+    const [response] = await getSpeechClient().recognize(request);
     const transcription = response.results.map(result => result.alternatives[0].transcript).join('\n');
 
     const textFilename = finalFilename + '_transcription.txt';
@@ -127,7 +135,7 @@ const transcribeAudioBase64 = async (audioBase64, sessionId) => {
       }
     };
 
-    const [response] = await speechClient.recognize(request);
+    const [response] = await getSpeechClient().recognize(request);
     const transcription = response.results.map(result => result.alternatives[0].transcript).join('\n');
 
     let nluResult = {};

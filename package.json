@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test test/**/*.test.js",
+    "check": "node --check index.js && node --check server/app.js && node --check server/routes.js && node --check server/routes/v1.js && node --check server/auth/authService.js && node --check server/auth/streamToken.js && node --check server/auth/twilioWebhook.js && node --check server/sessions/sessionStore.js"
   },
   "keywords": [],
   "author": "",
@@ -15,6 +16,8 @@
     "@google-cloud/speech": "^7.1.0",
     "@google-cloud/text-to-speech": "^6.1.0",
     "@google/generative-ai": "^0.24.1",
+    "@solutioneers/auth-core": "file:../auth-service/packages/auth-core",
+    "@solutioneers/auth-server": "file:../auth-service/packages/auth-server",
     "axios": "^1.11.0",
     "cors": "^2.8.5",
     "dotenv": "^16.5.0",
@@ -28,6 +31,7 @@
     "ws": "^8.18.2"
   },
   "devDependencies": {
+    "jose": "^6.3.1",
     "nodemon": "^3.0.0"
   }
 }
