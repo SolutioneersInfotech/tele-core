@@ -1,0 +1,201 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Tele-Core Voice & Messaging API",
+    "version": "1.0.0",
+    "description": "Centralized voice session, WebSocket streaming credential, and messaging API secured by Solutioneers Auth Service."
+  },
+  "servers": [
+    {
+      "url": "/api/v1",
+      "description": "Canonical Tele-Core v1 API base"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "at+jwt"
+      }
+    },
+    "schemas": {
+      "CreateSessionRequest": {
+        "type": "object",
+        "required": ["consentGranted"],
+        "properties": {
+          "externalSessionId": { "type": "string", "maxLength": 128 },
+          "interviewSessionId": { "type": "string", "maxLength": 128 },
+          "subjectUserId": { "type": "string", "maxLength": 128 },
+          "orgId": { "type": "string", "nullable": true },
+          "targetRole": { "type": "string", "maxLength": 160 },
+          "language": { "type": "string", "default": "en-IN", "maxLength": 32 },
+          "consentGranted": { "type": "boolean", "const": true },
+          "idempotencyKey": { "type": "string" },
+          "metadata": {
+            "type": "object",
+            "properties": {
+              "interviewSessionId": { "type": "string" },
+              "targetRole": { "type": "string" },
+              "interviewContext": { "oneOf": [{ "type": "string" }, { "type": "object" }] }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "VoiceSessionResponse": {
+        "type": "object",
+        "required": ["voiceSessionId", "appId", "language", "consentGranted", "status", "createdAt", "updatedAt"],
+        "properties": {
+          "voiceSessionId": { "type": "string" },
+          "appId": { "type": "string" },
+          "orgId": { "type": "string", "nullable": true },
+          "subjectUserId": { "type": "string", "nullable": true },
+          "externalSessionId": { "type": "string", "nullable": true },
+          "interviewSessionId": { "type": "string", "nullable": true },
+          "targetRole": { "type": "string", "nullable": true },
+          "language": { "type": "string" },
+          "consentGranted": { "type": "boolean" },
+          "metadata": { "type": "object" },
+          "status": { "type": "string", "enum": ["created", "active", "ended"] },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "endedAt": { "type": "string", "format": "date-time", "nullable": true },
+          "idempotentReplay": { "type": "boolean" }
+        }
+      },
+      "StreamCredentialsResponse": {
+        "type": "object",
+        "required": ["voiceSessionId", "token", "expiresAt", "expiresIn", "endpointUrl"],
+        "properties": {
+          "voiceSessionId": { "type": "string" },
+          "token": { "type": "string" },
+          "expiresAt": { "type": "string", "format": "date-time" },
+          "expiresIn": { "type": "integer" },
+          "endpointUrl": { "type": "string", "format": "uri" }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["code", "message"],
+        "properties": {
+          "code": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Health check",
+        "responses": {
+          "200": { "description": "Service and auth status" }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "summary": "Machine-readable OpenAPI 3.1 contract",
+        "responses": {
+          "200": { "description": "OpenAPI JSON document" }
+        }
+      }
+    },
+    "/sessions": {
+      "post": {
+        "summary": "Create voice session (idempotent)",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "Idempotency-Key", "in": "header", "required": false, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/CreateSessionRequest" } }
+          }
+        },
+        "responses": {
+          "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VoiceSessionResponse" } } } },
+          "200": { "description": "Idempotent replay", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VoiceSessionResponse" } } } },
+          "400": { "description": "Validation or consent error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" },
+          "409": { "description": "Idempotency key mismatch" }
+        }
+      }
+    },
+    "/sessions/{sessionId}/credentials": {
+      "post": {
+        "summary": "Issue short-lived, session-bound WebSocket streaming credentials",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "name": "sessionId", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "Credentials issued", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StreamCredentialsResponse" } } } },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" },
+          "404": { "description": "Session not found" },
+          "409": { "description": "Session already ended" }
+        }
+      }
+    },
+    "/sessions/{sessionId}": {
+      "get": {
+        "summary": "Get voice session status",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "name": "sessionId", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "Session status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VoiceSessionResponse" } } } },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" },
+          "404": { "description": "Session not found" }
+        }
+      }
+    },
+    "/sessions/{sessionId}/terminate": {
+      "post": {
+        "summary": "Terminate voice session and close active WebSocket streams",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "name": "sessionId", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "Session terminated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VoiceSessionResponse" } } } },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" },
+          "404": { "description": "Session not found" }
+        }
+      }
+    },
+    "/sessions/{sessionId}/transcript": {
+      "get": {
+        "summary": "Per-session transcript (not yet implemented)",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "name": "sessionId", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "501": { "description": "Not Implemented", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/sessions/{sessionId}/recording": {
+      "get": {
+        "summary": "Per-session signed recording URL (not yet implemented)",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "name": "sessionId", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "501": { "description": "Not Implemented", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/messages": {
+      "post": {
+        "summary": "Dispatch outbound telephony/voice message",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "202": { "description": "Accepted" },
+          "400": { "description": "Validation error" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" }
+        }
+      }
+    }
+  }
+}

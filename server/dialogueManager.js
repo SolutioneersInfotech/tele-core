@@ -6,25 +6,35 @@ require('dotenv').config();
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
 
-async function getDynamicResponse(sessionId, intent, entities, template) {
+async function getDynamicResponse(sessionId, intent, entities, template, sessionContext = {}) {
+  const isTemplateObj = template && typeof template === 'object';
+  const title = isTemplateObj ? template.title : sessionContext.targetRole || 'Voice Session';
+  const type = isTemplateObj ? template.type : 'interview';
+  const description = isTemplateObj ? template.description : `Language: ${sessionContext.language || 'en-IN'}`;
+  const callContext = isTemplateObj
+    ? template.callContext
+    : sessionContext.interviewContext || `Conducting session ${sessionContext.interviewSessionId || sessionId}`;
+  const questions = isTemplateObj ? template?.questions?.join('\n') : '';
+  const desiredOutcome = isTemplateObj ? template.desiredOutcome : 'Natural conversational follow-up';
+  const userUtterance = isTemplateObj ? template.title : String(template || '');
 
 const systemPrompt = `
 You are an AI Telecaller agent named Puneet.
 
 You're about to make a call using the following script template:
 ---
-Title: ${template.title}
-Type: ${template.type}
-Description: ${template.description} 
+Title: ${title}
+Type: ${type}
+Description: ${description} 
 
 Call Context:
-${template.callContext}
+${callContext}
 
 Questions you can ask:
-${template?.questions?.join('\n')}
+${questions}
 
 Desired Outcome:
-${template.desiredOutcome}
+${desiredOutcome}
 ---
 
 Rules for your response:
@@ -59,7 +69,7 @@ Respond as if this is your **first message to the customer on the call**.
       role: 'user',
       parts: [
         {
-          text: `The user said: "${template.title}". Their intent is "${intent}" and relevant entities are: ${JSON.stringify(
+          text: `The user said: "${userUtterance}". Their intent is "${intent}" and relevant entities are: ${JSON.stringify(
             entities
           )}. Respond naturally like a voice assistant. Don't mention intent or entities. Just reply helpfully like you’re speaking aloud.`,
         },

@@ -1,26 +1,31 @@
-# .github/workflows/deploy.yml
-name: Deploy to AWS Elastic Beanstalk
+# Legacy AWS Elastic Beanstalk deployment — disabled on automatic push.
+# Trigger manually via workflow_dispatch with confirm_deploy=true and configured AWS secrets.
+name: Deploy to AWS Elastic Beanstalk (Manual)
 
 on:
-  push:
-    branches:
-      - main  # or 'master', if you're using that
+  workflow_dispatch:
+    inputs:
+      confirm_deploy:
+        description: 'Type "deploy" to confirm legacy AWS Elastic Beanstalk deployment'
+        required: true
+        default: ''
 
 jobs:
   deploy:
+    if: github.event.inputs.confirm_deploy == 'deploy'
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout source
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v4
         with:
           node-version: 20
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Zip source files
         run: zip -r app.zip . -x '*.git*' -x '*node_modules*'

@@ -16,8 +16,9 @@
     "@google-cloud/speech": "^7.1.0",
     "@google-cloud/text-to-speech": "^6.1.0",
     "@google/generative-ai": "^0.24.1",
-    "@solutioneers/auth-core": "file:../auth-service/packages/auth-core",
-    "@solutioneers/auth-server": "file:../auth-service/packages/auth-server",
+    "@solutioneers/auth-core": "file:./vendor/solutioneers-auth-core-1.0.0.tgz",
+    "@solutioneers/auth-server": "file:./vendor/solutioneers-auth-server-1.0.0.tgz",
+    "@solutioneers/auth-types": "file:./vendor/solutioneers-auth-types-1.0.0.tgz",
     "axios": "^1.11.0",
     "cors": "^2.8.5",
     "dotenv": "^16.5.0",
@@ -29,6 +30,10 @@
     "socket.io": "^4.8.1",
     "twilio": "^5.8.0",
     "ws": "^8.18.2"
+  },
+  "overrides": {
+    "@solutioneers/auth-types": "file:./vendor/solutioneers-auth-types-1.0.0.tgz",
+    "@solutioneers/auth-core": "file:./vendor/solutioneers-auth-core-1.0.0.tgz"
   },
   "devDependencies": {
     "jose": "^6.3.1",

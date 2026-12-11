@@ -201,7 +201,7 @@ function createAuthService(overrides = {}) {
   };
 }
 
-function assertSessionAccess(authContext, session) {
+function assertSessionAccess(authContext, session, opts = {}) {
   if (!authContext) {
     throw new AuthPolicyError(401, 'unauthorized', 'Authentication required');
   }
@@ -218,7 +218,26 @@ function assertSessionAccess(authContext, session) {
     );
   }
 
-  if (session.orgId && authContext.orgId && session.orgId !== authContext.orgId) {
+  if (authContext.flow === 'service') {
+    if (session.createdByClientId && session.createdByClientId !== authContext.clientId) {
+      throw new AuthPolicyError(
+        403,
+        'forbidden_service_client',
+        'Service client cannot access a session created by another client',
+      );
+    }
+    if (opts.requestedOrgId !== undefined && (session.orgId || null) !== (opts.requestedOrgId || null)) {
+      throw new AuthPolicyError(
+        403,
+        'cross_tenant_forbidden',
+        'Requested organization does not match session tenant',
+      );
+    }
+    return;
+  }
+
+  // User flow: strict tenant match including null organization cases
+  if ((session.orgId || null) !== (authContext.orgId || null)) {
     throw new AuthPolicyError(
       403,
       'cross_tenant_forbidden',
@@ -226,7 +245,7 @@ function assertSessionAccess(authContext, session) {
     );
   }
 
-  if (authContext.flow === 'user' && !authContext.isAdmin) {
+  if (!authContext.isAdmin) {
     if (!session.ownerUserId || session.ownerUserId !== authContext.userId) {
       throw new AuthPolicyError(
         403,
@@ -237,6 +256,20 @@ function assertSessionAccess(authContext, session) {
   }
 }
 
+function requireGlobalLegacyAdmin(req, res, next) {
+  const ctx = req.authContext;
+  if (!ctx) {
+    return res.status(401).json({ code: 'unauthorized', message: 'Authentication required' });
+  }
+  if (ctx.flow === 'user' && (ctx.isPlatformAdmin || ctx.isAdmin)) {
+    return next();
+  }
+  return res.status(403).json({
+    code: 'forbidden_legacy_resource',
+    message: 'Legacy global recordings, uploads, and transcriptions require administrator privileges',
+  });
+}
+
 const defaultAuthService = createAuthService();
 
 module.exports = {
@@ -244,6 +277,7 @@ module.exports = {
   extractBearerToken,
   createAuthService,
   assertSessionAccess,
+  requireGlobalLegacyAdmin,
   defaultAuthService,
   loadAuthSdks,
 };

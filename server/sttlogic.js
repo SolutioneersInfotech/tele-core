@@ -124,7 +124,7 @@ const getTranscriptions = (req, res) => {
 };
 
 // 🔁 WebSocket-compatible STT + NLU + reply handler
-const transcribeAudioBase64 = async (audioBase64, sessionId) => {
+const transcribeAudioBase64 = async (audioBase64, sessionId, sessionContext = {}) => {
   try {
     const request = {
       audio: { content: audioBase64 },
@@ -149,7 +149,13 @@ const transcribeAudioBase64 = async (audioBase64, sessionId) => {
 
     let botReply = '';
     try {
-      botReply = await getDynamicResponse(sessionId, nluResult.intent, nluResult.entities, transcription);
+      botReply = await getDynamicResponse(
+        sessionId,
+        nluResult.intent,
+        nluResult.entities,
+        transcription,
+        sessionContext,
+      );
       console.log('💬 Bot Reply:', botReply);
     } catch (err) {
       console.error('❌ Dialogue error:', err.message);

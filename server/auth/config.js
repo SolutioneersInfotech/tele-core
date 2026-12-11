@@ -47,8 +47,23 @@ function getAuthConfig() {
 
   const rawTtl = Number(process.env.WS_SESSION_TOKEN_TTL_SECONDS || 300);
   const wsTokenTtlSeconds = Number.isFinite(rawTtl)
-    ? Math.min(Math.max(Math.trunc(rawTtl), 30), 900)
+    ? Math.min(Math.max(Math.trunc(rawTtl), 30), 300)
     : 300;
+
+  const corsAllowedOrigins = (
+    process.env.CORS_ALLOWED_ORIGINS ||
+    'http://localhost:3000,http://localhost:5173,http://localhost:4028'
+  )
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((origin) => {
+      try {
+        return new URL(origin).origin;
+      } catch {
+        return origin;
+      }
+    });
 
   return {
     issuer,
@@ -60,6 +75,7 @@ function getAuthConfig() {
     jwksCooldownMs: Number(process.env.AUTH_JWKS_COOLDOWN_MS || 30000),
     clockToleranceSeconds: Number(process.env.AUTH_CLOCK_TOLERANCE_SECONDS || 5),
     wsTokenTtlSeconds,
+    corsAllowedOrigins,
     serviceClients: parseServiceClients(),
     twilioWebhookVerify:
       process.env.NODE_ENV === 'production'

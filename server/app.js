@@ -4,7 +4,8 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const sttLogic = require('./sttlogic');
-const { defaultAuthService } = require('./auth/authService');
+const { defaultAuthService, requireGlobalLegacyAdmin } = require('./auth/authService');
+const { getAuthConfig } = require('./auth/config');
 const { createLegacyApiRouter } = require('./routes');
 const { createV1Router } = require('./routes/v1');
 const { defaultSessionStore } = require('./sessions/sessionStore');
@@ -14,29 +15,15 @@ function createApp(deps = {}) {
   const sessionStore = deps.sessionStore || defaultSessionStore;
   const app = express();
 
+  const allowedOrigins = new Set(getAuthConfig().corsAllowedOrigins);
+
   app.use(
     cors({
       origin: function (origin, callback) {
         if (!origin) return callback(null, true);
-
-        const allowedOrigins = [
-          'http://localhost:5173',
-          'http://localhost:4028',
-          'http://localhost:3000',
-        ];
-
-        if (origin.includes('railway.app') || origin.includes('localhost')) {
+        if (allowedOrigins.has(origin)) {
           return callback(null, true);
         }
-
-        if (allowedOrigins.includes(origin)) {
-          return callback(null, true);
-        }
-
-        if (process.env.NODE_ENV !== 'production') {
-          return callback(null, true);
-        }
-
         return callback(new Error('Not allowed by CORS'));
       },
       methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
@@ -62,10 +49,10 @@ function createApp(deps = {}) {
   app.use(
     '/uploads',
     authService.authenticate({
-      allowedFlows: ['access', 'service'],
+      allowedFlows: ['access'],
       requiredPermissions: ['telecore:calls.read'],
-      requiredScopes: ['telecore:calls.read'],
     }),
+    requireGlobalLegacyAdmin,
     express.static(uploadsDir),
   );
 
@@ -104,10 +91,10 @@ function createApp(deps = {}) {
   app.get(
     '/api/transcriptions',
     authService.authenticate({
-      allowedFlows: ['access', 'service'],
+      allowedFlows: ['access'],
       requiredPermissions: ['telecore:calls.read'],
-      requiredScopes: ['telecore:calls.read'],
     }),
+    requireGlobalLegacyAdmin,
     sttLogic.getTranscriptions,
   );
 

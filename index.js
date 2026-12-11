@@ -8,6 +8,7 @@ const { getLog } = require('./server/memory');
 const { defaultAuthService } = require('./server/auth/authService');
 const { verifyStreamToken, StreamTokenError } = require('./server/auth/streamToken');
 const { defaultSessionStore } = require('./server/sessions/sessionStore');
+const { connectMongo } = require('./server/db/mongo');
 
 const PORT = process.env.PORT || 8080;
 
@@ -55,6 +56,7 @@ function rejectUpgrade(socket, statusCode, statusText, code, message) {
 function createTeleCoreServer(deps = {}) {
   const authService = deps.authService || defaultAuthService;
   const sessionStore = deps.sessionStore || defaultSessionStore;
+  const voiceEngine = deps.voiceEngine || transcribeAudioBase64;
   const app = createApp({ authService, sessionStore });
 
   const uploadsDir = path.join(__dirname, 'uploads');
@@ -63,7 +65,7 @@ function createTeleCoreServer(deps = {}) {
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
 
-  server.on('upgrade', (req, socket, head) => {
+  server.on('upgrade', async (req, socket, head) => {
     let pathname = '';
     try {
       pathname = new URL(req.url, 'http://localhost').pathname;
@@ -86,12 +88,24 @@ function createTeleCoreServer(deps = {}) {
       return rejectUpgrade(socket, status, statusText, code, err.message);
     }
 
-    const session = sessionStore.getSession(claims.sid);
+    let session;
+    try {
+      session = await sessionStore.getSession(claims.sid);
+    } catch {
+      return rejectUpgrade(socket, 500, 'Internal Server Error', 'session_lookup_failed', 'Failed to verify session');
+    }
+
     if (!session) {
       return rejectUpgrade(socket, 404, 'Not Found', 'session_not_found', 'Voice session not found');
     }
     if (session.appId !== claims.app) {
       return rejectUpgrade(socket, 403, 'Forbidden', 'cross_app_forbidden', 'Session application mismatch');
+    }
+    if ((session.orgId || null) !== (claims.org || null)) {
+      return rejectUpgrade(socket, 403, 'Forbidden', 'cross_tenant_forbidden', 'Session tenant mismatch');
+    }
+    if ((session.ownerUserId || null) !== (claims.sub || null)) {
+      return rejectUpgrade(socket, 403, 'Forbidden', 'forbidden_resource_owner', 'Session owner mismatch');
     }
     if (session.status === 'ended') {
       return rejectUpgrade(socket, 403, 'Forbidden', 'session_ended', 'Voice session has ended');
@@ -103,9 +117,17 @@ function createTeleCoreServer(deps = {}) {
   });
 
   wss.on('connection', (ws, _req, context) => {
-    const sessionId = context.session.voiceSessionId;
+    const session = context.session;
+    const sessionId = session.voiceSessionId;
+    const sessionContext = {
+      voiceSessionId: session.voiceSessionId,
+      interviewSessionId: session.interviewSessionId,
+      targetRole: session.targetRole,
+      language: session.language,
+      ...(session.metadata || {}),
+    };
     sessionStore.registerSocket(sessionId, ws);
-    console.log(`🔗 WebSocket connected [${sessionId}] (app=${context.session.appId})`);
+    console.log(`🔗 WebSocket connected [${sessionId}] (app=${session.appId})`);
 
     ws.on('message', async (message) => {
       try {
@@ -117,7 +139,7 @@ function createTeleCoreServer(deps = {}) {
         }
 
         if (data.type === 'audio') {
-          const result = await transcribeAudioBase64(data.audioData, sessionId);
+          const result = await voiceEngine(data.audioData, sessionId, sessionContext);
           ws.send(
             JSON.stringify({
               type: 'bot_response',
@@ -191,25 +213,35 @@ ${reply}
 }
 
 if (require.main === module) {
-  const { server } = createTeleCoreServer();
-  server.listen(PORT, '0.0.0.0', () => {
-    const RAILWAY_STATIC_URL = process.env.RAILWAY_STATIC_URL;
-    const RAILWAY_PUBLIC_DOMAIN = process.env.RAILWAY_PUBLIC_DOMAIN;
+  connectMongo()
+    .then((connected) => {
+      if (connected) {
+        console.log('🗄️ MongoDB connected for durable session & idempotency storage');
+      }
+      const { server } = createTeleCoreServer();
+      server.listen(PORT, '0.0.0.0', () => {
+        const RAILWAY_STATIC_URL = process.env.RAILWAY_STATIC_URL;
+        const RAILWAY_PUBLIC_DOMAIN = process.env.RAILWAY_PUBLIC_DOMAIN;
 
-    let serverUrl;
-    if (RAILWAY_STATIC_URL) {
-      serverUrl = RAILWAY_STATIC_URL;
-    } else if (RAILWAY_PUBLIC_DOMAIN) {
-      serverUrl = `https://${RAILWAY_PUBLIC_DOMAIN}`;
-    } else {
-      serverUrl = `http://localhost:${PORT}`;
-    }
+        let serverUrl;
+        if (RAILWAY_STATIC_URL) {
+          serverUrl = RAILWAY_STATIC_URL;
+        } else if (RAILWAY_PUBLIC_DOMAIN) {
+          serverUrl = `https://${RAILWAY_PUBLIC_DOMAIN}`;
+        } else {
+          serverUrl = `http://localhost:${PORT}`;
+        }
 
-    console.log(`✅ Server is running on ${serverUrl}`);
-    console.log(`📡 WebSocket ready at ${serverUrl.replace('http', 'ws')}/ws`);
-    console.log(`🌍 Environment: ${process.env.NODE_ENV || 'development'}`);
-    console.log(`📦 Port: ${PORT}`);
-  });
+        console.log(`✅ Server is running on ${serverUrl}`);
+        console.log(`📡 WebSocket ready at ${serverUrl.replace('http', 'ws')}/ws`);
+        console.log(`🌍 Environment: ${process.env.NODE_ENV || 'development'}`);
+        console.log(`📦 Port: ${PORT}`);
+      });
+    })
+    .catch((err) => {
+      console.error('❌ Failed to start Tele-Core:', err.message);
+      process.exit(1);
+    });
 }
 
 module.exports = {

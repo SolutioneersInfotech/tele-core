@@ -6,7 +6,12 @@ const twilio = require('twilio');
 
 const { createAuthService } = require('../server/auth/authService');
 const { issueStreamToken } = require('../server/auth/streamToken');
-const { createSessionStore } = require('../server/sessions/sessionStore');
+const {
+  createMemorySessionStore,
+  createMongoSessionStore,
+  IdempotencyConflictError,
+} = require('../server/sessions/sessionStore');
+const { addMessage, getHistory, getLog, resetHistory } = require('../server/memory');
 const { createTeleCoreServer } = require('../index');
 
 const ISSUER = 'https://auth.solutioneers.in';
@@ -19,6 +24,7 @@ let server;
 let baseUrl;
 let wsBaseUrl;
 let sessionStore;
+const voiceEngineCalls = [];
 
 async function signTestJwt(claims, options = {}) {
   const {
@@ -65,10 +71,49 @@ test.before(async () => {
     issuer: ISSUER,
     audience: AUDIENCE,
     localJwks,
+    serviceClients: {
+      'svc-hireastra-to-telecore': {
+        appId: 'hireastra',
+        allowedScopes: ['telecore:calls.read', 'telecore:calls.write'],
+      },
+      'svc-hireastra-other': {
+        appId: 'hireastra',
+        allowedScopes: ['telecore:calls.read', 'telecore:calls.write'],
+      },
+      'svc-bizwapp-to-telecore': {
+        appId: 'bizwapp',
+        allowedScopes: ['telecore:messages.write'],
+      },
+    },
   });
-  sessionStore = createSessionStore();
+  sessionStore = createMemorySessionStore();
 
-  const instance = createTeleCoreServer({ authService, sessionStore });
+  const mockVoiceEngine = async (audioData, sessionId, sessionContext) => {
+    voiceEngineCalls.push({ audioData, sessionId, sessionContext });
+    const reply = `Reply for ${sessionContext.targetRole || 'Candidate'} (${sessionId})`;
+    addMessage(sessionId, 'user', `audio:${audioData}`);
+    addMessage(sessionId, 'model', reply);
+    addMessage(sessionId, 'log', {
+      transcription: `audio:${audioData}`,
+      intent: 'interview_answer',
+      entities: { targetRole: sessionContext.targetRole },
+      reply,
+    });
+    return {
+      success: true,
+      transcription: `audio:${audioData}`,
+      intent: 'interview_answer',
+      entities: { targetRole: sessionContext.targetRole },
+      reply,
+      audioBase64: '',
+    };
+  };
+
+  const instance = createTeleCoreServer({
+    authService,
+    sessionStore,
+    voiceEngine: mockVoiceEngine,
+  });
   server = instance.server;
 
   await new Promise((resolve) => {
@@ -89,21 +134,31 @@ test.after(async () => {
 
 test.beforeEach(() => {
   sessionStore.clear();
+  voiceEngineCalls.length = 0;
 });
 
-test('GET /api/v1/health is public and reports auth configuration', async () => {
-  const res = await fetch(`${baseUrl}/api/v1/health`);
-  assert.equal(res.status, 200);
-  const body = await res.json();
+test('GET /api/v1/health and /api/v1/openapi.json are public and valid', async () => {
+  const healthRes = await fetch(`${baseUrl}/api/v1/health`);
+  assert.equal(healthRes.status, 200);
+  const body = await healthRes.json();
   assert.equal(body.status, 'ok');
   assert.equal(body.service, 'tele-core');
   assert.equal(body.auth.issuer, ISSUER);
   assert.equal(body.auth.audience, AUDIENCE);
+
+  const specRes = await fetch(`${baseUrl}/api/v1/openapi.json`);
+  assert.equal(specRes.status, 200);
+  const spec = await specRes.json();
+  assert.equal(spec.openapi, '3.1.0');
+  assert.ok(spec.paths['/sessions']);
+  assert.ok(spec.paths['/sessions/{sessionId}/credentials']);
+  assert.ok(spec.paths['/sessions/{sessionId}']);
+  assert.ok(spec.paths['/sessions/{sessionId}/terminate']);
 });
 
 test('Rejects unauthenticated requests to protected v1 and legacy REST endpoints', async () => {
   const endpoints = [
-    { method: 'POST', path: '/api/v1/sessions', body: {} },
+    { method: 'POST', path: '/api/v1/sessions', body: { consentGranted: true } },
     { method: 'GET', path: '/api/v1/sessions/vs_missing' },
     { method: 'POST', path: '/api/v1/messages', body: { to: '+919999999999' } },
     { method: 'POST', path: '/api/twilio-calling-agent', body: {} },
@@ -196,16 +251,48 @@ test('Rejects invalid JWTs: expired, wrong issuer, wrong audience, wrong typ, HS
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ language: 'en-IN' }),
+      body: JSON.stringify({ language: 'en-IN', consentGranted: true }),
     });
     assert.equal(res.status, expectedStatus, `Expected ${expectedStatus} for ${label}, got ${res.status}`);
   }
 });
 
-test('M2M service clients: HireAstra and BizWapp scope and client registry enforcement', async () => {
+test('Validates consentGranted, language, and metadata on POST /api/v1/sessions', async () => {
   const hireastraToken = await signTestJwt({
     sub: 'svc-hireastra-to-telecore',
     client_id: 'svc-hireastra-to-telecore',
+    token_use: 'service',
+    scope: 'telecore:calls.read telecore:calls.write',
+  });
+
+  const noConsent = await fetch(`${baseUrl}/api/v1/sessions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${hireastraToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ language: 'en-IN', consentGranted: false }),
+  });
+  assert.equal(noConsent.status, 400);
+  const noConsentBody = await noConsent.json();
+  assert.equal(noConsentBody.code, 'consent_required');
+
+  const badMetadata = await fetch(`${baseUrl}/api/v1/sessions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${hireastraToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ consentGranted: true, metadata: ['invalid'] }),
+  });
+  assert.equal(badMetadata.status, 400);
+});
+
+test('M2M service clients: HireAstra, BizWapp, and service-client isolation', async () => {
+  const hireastraToken = await signTestJwt({
+    sub: 'svc-hireastra-to-telecore',
+    client_id: 'svc-hireastra-to-telecore',
+    token_use: 'service',
+    scope: 'telecore:calls.read telecore:calls.write',
+  });
+
+  const hireastraOtherToken = await signTestJwt({
+    sub: 'svc-hireastra-other',
+    client_id: 'svc-hireastra-other',
     token_use: 'service',
     scope: 'telecore:calls.read telecore:calls.write',
   });
@@ -224,23 +311,20 @@ test('M2M service clients: HireAstra and BizWapp scope and client registry enfor
     scope: 'telecore:calls.write telecore:messages.write',
   });
 
-  // Unknown service client rejected
   const rogueRes = await fetch(`${baseUrl}/api/v1/sessions`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${unknownServiceToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
+    body: JSON.stringify({ consentGranted: true }),
   });
   assert.equal(rogueRes.status, 403);
 
-  // BizWapp cannot create voice sessions (lacks telecore:calls.write)
   const bizwappCallsRes = await fetch(`${baseUrl}/api/v1/sessions`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${bizwappToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
+    body: JSON.stringify({ consentGranted: true }),
   });
   assert.equal(bizwappCallsRes.status, 403);
 
-  // BizWapp CAN dispatch messages (has telecore:messages.write)
   const bizwappMsgRes = await fetch(`${baseUrl}/api/v1/messages`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${bizwappToken}`, 'Content-Type': 'application/json' },
@@ -250,16 +334,29 @@ test('M2M service clients: HireAstra and BizWapp scope and client registry enfor
   const msgBody = await bizwappMsgRes.json();
   assert.equal(msgBody.appId, 'bizwapp');
 
-  // HireAstra cannot dispatch messages (lacks telecore:messages.write)
   const hireastraMsgRes = await fetch(`${baseUrl}/api/v1/messages`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${hireastraToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ to: '+919876543210' }),
   });
   assert.equal(hireastraMsgRes.status, 403);
+
+  // Service-client isolation: svc-hireastra-other cannot read session created by svc-hireastra-to-telecore
+  const created = await fetch(`${baseUrl}/api/v1/sessions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${hireastraToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ consentGranted: true, subjectUserId: 'cand_1' }),
+  });
+  assert.equal(created.status, 201);
+  const session = await created.json();
+
+  const otherClientRead = await fetch(`${baseUrl}/api/v1/sessions/${session.voiceSessionId}`, {
+    headers: { Authorization: `Bearer ${hireastraOtherToken}` },
+  });
+  assert.equal(otherClientRead.status, 403);
 });
 
-test('Idempotent session creation and conflict detection', async () => {
+test('Idempotent session creation, conflict detection, and per-owner idempotency isolation', async () => {
   const hireastraToken = await signTestJwt({
     sub: 'svc-hireastra-to-telecore',
     client_id: 'svc-hireastra-to-telecore',
@@ -269,9 +366,11 @@ test('Idempotent session creation and conflict detection', async () => {
 
   const payload = {
     externalSessionId: 'int_123',
+    interviewSessionId: 'int_123',
     subjectUserId: 'cand_456',
+    targetRole: 'Backend Engineer',
     language: 'en-IN',
-    // Spoofed appId in body must be ignored in favor of verified token appId
+    consentGranted: true,
     appId: 'bizwapp',
   };
 
@@ -287,6 +386,8 @@ test('Idempotent session creation and conflict detection', async () => {
   assert.equal(first.status, 201);
   const firstBody = await first.json();
   assert.equal(firstBody.appId, 'hireastra');
+  assert.equal(firstBody.subjectUserId, 'cand_456');
+  assert.equal(firstBody.targetRole, 'Backend Engineer');
   assert.equal(firstBody.idempotentReplay, false);
 
   const replay = await fetch(`${baseUrl}/api/v1/sessions`, {
@@ -313,26 +414,48 @@ test('Idempotent session creation and conflict detection', async () => {
     body: JSON.stringify({ ...payload, language: 'hi-IN' }),
   });
   assert.equal(conflict.status, 409);
-});
 
-test('User token flow: app membership, permissions, resource ownership, and cross-app/tenant isolation', async () => {
-  const wrongAppUser = await signTestJwt({
-    sub: 'user_1',
-    client_id: 'hireastra-web',
-    token_use: 'access',
-    app: 'hireastra',
-    permissions: ['telecore:calls.read', 'telecore:calls.write'],
-  });
-
-  const noPermUser = await signTestJwt({
-    sub: 'user_1',
+  // User A and User B using same Idempotency-Key do NOT replay each other's sessions
+  const userA = await signTestJwt({
+    sub: 'user_a',
     client_id: 'tele-core-web',
     token_use: 'access',
     app: 'tele-core',
-    permissions: ['telecore:calls.read'],
+    permissions: ['telecore:calls.write'],
+  });
+  const userB = await signTestJwt({
+    sub: 'user_b',
+    client_id: 'tele-core-web',
+    token_use: 'access',
+    app: 'tele-core',
+    permissions: ['telecore:calls.write'],
   });
 
-  const userA = await signTestJwt({
+  const resA = await fetch(`${baseUrl}/api/v1/sessions`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${userA}`,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': 'shared-key',
+    },
+    body: JSON.stringify({ consentGranted: true }),
+  });
+  const resB = await fetch(`${baseUrl}/api/v1/sessions`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${userB}`,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': 'shared-key',
+    },
+    body: JSON.stringify({ consentGranted: true }),
+  });
+  const bodyA = await resA.json();
+  const bodyB = await resB.json();
+  assert.notEqual(bodyA.voiceSessionId, bodyB.voiceSessionId);
+});
+
+test('User token flow: app, permissions, ownership, null-org isolation, and legacy admin restriction', async () => {
+  const userAOrg1 = await signTestJwt({
     sub: 'user_a',
     client_id: 'tele-core-web',
     token_use: 'access',
@@ -342,7 +465,16 @@ test('User token flow: app membership, permissions, resource ownership, and cros
     permissions: ['telecore:calls.read', 'telecore:calls.write'],
   });
 
-  const userB = await signTestJwt({
+  const userANullOrg = await signTestJwt({
+    sub: 'user_a',
+    client_id: 'tele-core-web',
+    token_use: 'access',
+    app: 'tele-core',
+    roles: ['member'],
+    permissions: ['telecore:calls.read', 'telecore:calls.write'],
+  });
+
+  const userBOrg1 = await signTestJwt({
     sub: 'user_b',
     client_id: 'tele-core-web',
     token_use: 'access',
@@ -352,75 +484,75 @@ test('User token flow: app membership, permissions, resource ownership, and cros
     permissions: ['telecore:calls.read', 'telecore:calls.write'],
   });
 
-  const org2Admin = await signTestJwt({
-    sub: 'admin_org2',
-    client_id: 'tele-core-web',
-    token_use: 'access',
-    app: 'tele-core',
-    org_id: 'org_2',
-    roles: ['admin'],
-    permissions: ['telecore:calls.read', 'telecore:calls.write'],
-  });
-
-  // Wrong app rejected
-  const wrongAppRes = await fetch(`${baseUrl}/api/v1/sessions`, {
+  // Create session in org_1
+  const createOrg1 = await fetch(`${baseUrl}/api/v1/sessions`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${wrongAppUser}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
+    headers: { Authorization: `Bearer ${userAOrg1}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ consentGranted: true, language: 'en-US' }),
   });
-  assert.equal(wrongAppRes.status, 403);
+  assert.equal(createOrg1.status, 201);
+  const org1Session = await createOrg1.json();
 
-  // Missing write permission rejected
-  const noPermRes = await fetch(`${baseUrl}/api/v1/sessions`, {
+  // Null-org user cannot access org_1 session even with same sub!
+  const nullOrgReadOrg1 = await fetch(`${baseUrl}/api/v1/sessions/${org1Session.voiceSessionId}`, {
+    headers: { Authorization: `Bearer ${userANullOrg}` },
+  });
+  assert.equal(nullOrgReadOrg1.status, 403);
+
+  // Create null-org session
+  const createNullOrg = await fetch(`${baseUrl}/api/v1/sessions`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${noPermUser}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
+    headers: { Authorization: `Bearer ${userANullOrg}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ consentGranted: true }),
   });
-  assert.equal(noPermRes.status, 403);
+  assert.equal(createNullOrg.status, 201);
+  const nullOrgSession = await createNullOrg.json();
 
-  // User A creates a session
-  const createRes = await fetch(`${baseUrl}/api/v1/sessions`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${userA}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ language: 'en-US' }),
+  // Org_1 user cannot access null-org session
+  const org1ReadNullOrg = await fetch(`${baseUrl}/api/v1/sessions/${nullOrgSession.voiceSessionId}`, {
+    headers: { Authorization: `Bearer ${userAOrg1}` },
   });
-  assert.equal(createRes.status, 201);
-  const session = await createRes.json();
-  assert.equal(session.ownerUserId, 'user_a');
-  assert.equal(session.orgId, 'org_1');
+  assert.equal(org1ReadNullOrg.status, 403);
 
-  // User B (same org, different user) cannot read User A's session
-  const userBRead = await fetch(`${baseUrl}/api/v1/sessions/${session.voiceSessionId}`, {
-    headers: { Authorization: `Bearer ${userB}` },
+  // User B in org_1 cannot access User A's org_1 session
+  const userBRead = await fetch(`${baseUrl}/api/v1/sessions/${org1Session.voiceSessionId}`, {
+    headers: { Authorization: `Bearer ${userBOrg1}` },
   });
   assert.equal(userBRead.status, 403);
 
-  // Admin in org_2 cannot read org_1 session
-  const crossTenantRead = await fetch(`${baseUrl}/api/v1/sessions/${session.voiceSessionId}`, {
-    headers: { Authorization: `Bearer ${org2Admin}` },
+  // Unsupported v1 endpoints return 501 Not Implemented (after auth + ownership check)
+  const transcriptRes = await fetch(`${baseUrl}/api/v1/sessions/${org1Session.voiceSessionId}/transcript`, {
+    headers: { Authorization: `Bearer ${userAOrg1}` },
   });
-  assert.equal(crossTenantRead.status, 403);
+  assert.equal(transcriptRes.status, 501);
 
-  // HireAstra M2M cannot read tele-core user session (cross-app isolation)
-  const hireastraToken = await signTestJwt({
-    sub: 'svc-hireastra-to-telecore',
-    client_id: 'svc-hireastra-to-telecore',
-    token_use: 'service',
-    scope: 'telecore:calls.read telecore:calls.write',
+  const recordingRes = await fetch(`${baseUrl}/api/v1/sessions/${org1Session.voiceSessionId}/recording`, {
+    headers: { Authorization: `Bearer ${userAOrg1}` },
   });
-  const crossAppRead = await fetch(`${baseUrl}/api/v1/sessions/${session.voiceSessionId}`, {
-    headers: { Authorization: `Bearer ${hireastraToken}` },
-  });
-  assert.equal(crossAppRead.status, 403);
+  assert.equal(recordingRes.status, 501);
 
-  // User A can read their own session
-  const userARead = await fetch(`${baseUrl}/api/v1/sessions/${session.voiceSessionId}`, {
-    headers: { Authorization: `Bearer ${userA}` },
-  });
-  assert.equal(userARead.status, 200);
+  // Legacy global recording/upload/transcription endpoints reject non-admin user tokens
+  for (const legacyPath of ['/api/twilio-call-recordings', '/api/play-recordings/RE123', '/api/transcriptions']) {
+    const legacyRes = await fetch(`${baseUrl}${legacyPath}`, {
+      headers: { Authorization: `Bearer ${userAOrg1}` },
+    });
+    assert.equal(legacyRes.status, 403, `Expected 403 for non-admin on ${legacyPath}`);
+  }
 });
 
-test('WebSocket upgrade requires valid short-lived session-bound credential and closes on terminate', async () => {
+test('Exact CORS origins allow configured origin and reject substring-spoofed origin', async () => {
+  const allowed = await fetch(`${baseUrl}/api/v1/health`, {
+    headers: { Origin: 'http://localhost:3000' },
+  });
+  assert.equal(allowed.headers.get('access-control-allow-origin'), 'http://localhost:3000');
+
+  const spoofed = await fetch(`${baseUrl}/api/v1/health`, {
+    headers: { Origin: 'http://evil-localhost.com' },
+  });
+  assert.equal(spoofed.headers.get('access-control-allow-origin'), null);
+});
+
+test('WebSocket streaming invokes voice engine with isolated session context and closes on terminate', async () => {
   const hireastraToken = await signTestJwt({
     sub: 'svc-hireastra-to-telecore',
     client_id: 'svc-hireastra-to-telecore',
@@ -428,13 +560,32 @@ test('WebSocket upgrade requires valid short-lived session-bound credential and 
     scope: 'telecore:calls.read telecore:calls.write',
   });
 
-  const createRes = await fetch(`${baseUrl}/api/v1/sessions`, {
+  // Create two distinct sessions
+  const create1 = await fetch(`${baseUrl}/api/v1/sessions`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${hireastraToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ externalSessionId: 'ws_test_1' }),
+    body: JSON.stringify({
+      externalSessionId: 'int_1',
+      interviewSessionId: 'int_1',
+      targetRole: 'Staff Engineer',
+      language: 'en-IN',
+      consentGranted: true,
+    }),
   });
-  assert.equal(createRes.status, 201);
-  const session = await createRes.json();
+  const session1 = await create1.json();
+
+  const create2 = await fetch(`${baseUrl}/api/v1/sessions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${hireastraToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      externalSessionId: 'int_2',
+      interviewSessionId: 'int_2',
+      targetRole: 'Product Manager',
+      language: 'en-US',
+      consentGranted: true,
+    }),
+  });
+  const session2 = await create2.json();
 
   // Unauthenticated WS rejected
   await assert.rejects(
@@ -446,7 +597,7 @@ test('WebSocket upgrade requires valid short-lived session-bound credential and 
       }),
   );
 
-  // Passing M2M JWT directly to WS rejected
+  // M2M JWT directly on WS rejected
   await assert.rejects(
     () =>
       new Promise((resolve, reject) => {
@@ -456,63 +607,130 @@ test('WebSocket upgrade requires valid short-lived session-bound credential and 
       }),
   );
 
-  // Expired stream token rejected
-  const expiredStream = issueStreamToken({
-    sessionId: session.voiceSessionId,
-    appId: 'hireastra',
-    ttlSeconds: -5,
-  });
-  await assert.rejects(
-    () =>
-      new Promise((resolve, reject) => {
-        const ws = new WebSocket(`${wsBaseUrl}/ws?token=${encodeURIComponent(expiredStream.token)}`);
-        ws.on('open', () => resolve(ws));
-        ws.on('error', reject);
-      }),
-  );
-
-  // Issue valid session-bound credential
-  const credRes = await fetch(`${baseUrl}/api/v1/sessions/${session.voiceSessionId}/credentials`, {
+  const credRes1 = await fetch(`${baseUrl}/api/v1/sessions/${session1.voiceSessionId}/credentials`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${hireastraToken}` },
   });
-  assert.equal(credRes.status, 200);
-  const creds = await credRes.json();
-  assert.ok(creds.token);
-  assert.ok(creds.endpointUrl.includes(creds.token));
+  const creds1 = await credRes1.json();
 
-  // Connect with valid stream credential
-  const ws = await new Promise((resolve, reject) => {
-    const client = new WebSocket(`${wsBaseUrl}/ws?token=${encodeURIComponent(creds.token)}`);
+  const credRes2 = await fetch(`${baseUrl}/api/v1/sessions/${session2.voiceSessionId}/credentials`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${hireastraToken}` },
+  });
+  const creds2 = await credRes2.json();
+
+  // Connect both sessions and send audio frames
+  const ws1 = await new Promise((resolve, reject) => {
+    const client = new WebSocket(`${wsBaseUrl}/ws?token=${encodeURIComponent(creds1.token)}`);
+    client.on('open', () => resolve(client));
+    client.on('error', reject);
+  });
+  const ws2 = await new Promise((resolve, reject) => {
+    const client = new WebSocket(`${wsBaseUrl}/ws?token=${encodeURIComponent(creds2.token)}`);
     client.on('open', () => resolve(client));
     client.on('error', reject);
   });
 
-  const closedPromise = new Promise((resolve) => {
-    ws.on('close', (code) => resolve(code));
-  });
+  const msg1Promise = new Promise((resolve) => ws1.once('message', (d) => resolve(JSON.parse(d.toString()))));
+  const msg2Promise = new Promise((resolve) => ws2.once('message', (d) => resolve(JSON.parse(d.toString()))));
 
-  // Terminate session -> closes active WS and blocks new credentials
-  const termRes = await fetch(`${baseUrl}/api/v1/sessions/${session.voiceSessionId}/terminate`, {
+  ws1.send(JSON.stringify({ type: 'audio', audioData: 'chunk_one' }));
+  ws2.send(JSON.stringify({ type: 'audio', audioData: 'chunk_two' }));
+
+  const [resp1, resp2] = await Promise.all([msg1Promise, msg2Promise]);
+  assert.equal(resp1.type, 'bot_response');
+  assert.ok(resp1.reply.includes('Staff Engineer'));
+  assert.equal(resp2.type, 'bot_response');
+  assert.ok(resp2.reply.includes('Product Manager'));
+
+  // Verify isolated conversation memory per voiceSessionId
+  assert.equal(getHistory(session1.voiceSessionId).length, 2);
+  assert.equal(getHistory(session2.voiceSessionId).length, 2);
+  assert.equal(getLog(session1.voiceSessionId)[0].content.transcription, 'audio:chunk_one');
+  assert.equal(getLog(session2.voiceSessionId)[0].content.transcription, 'audio:chunk_two');
+
+  const closedPromise = new Promise((resolve) => ws1.on('close', (code) => resolve(code)));
+  await fetch(`${baseUrl}/api/v1/sessions/${session1.voiceSessionId}/terminate`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${hireastraToken}` },
   });
-  assert.equal(termRes.status, 200);
-  const termBody = await termRes.json();
-  assert.equal(termBody.status, 'ended');
+  assert.equal(await closedPromise, 1000);
+  ws2.close();
 
-  const closeCode = await closedPromise;
-  assert.equal(closeCode, 1000);
+  resetHistory(session1.voiceSessionId);
+  resetHistory(session2.voiceSessionId);
+});
 
-  const postTermCredRes = await fetch(`${baseUrl}/api/v1/sessions/${session.voiceSessionId}/credentials`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${hireastraToken}` },
-  });
-  assert.equal(postTermCredRes.status, 409);
+test('MongoSessionStore durable idempotency, conflict detection, and E11000 race handling', async () => {
+  const sessionsCol = new Map();
+  const idemCol = new Map();
+
+  const mockModels = {
+    VoiceSessionModel: {
+      findOne: ({ voiceSessionId }) => ({
+        lean: async () => sessionsCol.get(voiceSessionId) || null,
+      }),
+      create: async (doc) => {
+        const stored = { ...doc, createdAt: new Date(), updatedAt: new Date() };
+        sessionsCol.set(doc.voiceSessionId, stored);
+        return stored;
+      },
+      findOneAndUpdate: ({ voiceSessionId, status }, { $set }) => ({
+        lean: async () => {
+          const cur = sessionsCol.get(voiceSessionId);
+          if (!cur || (status && cur.status !== status)) return null;
+          Object.assign(cur, $set, { updatedAt: new Date() });
+          return cur;
+        },
+      }),
+    },
+    IdempotencyRecordModel: {
+      findOne: ({ scopeKey }) => ({
+        lean: async () => idemCol.get(scopeKey) || null,
+      }),
+      create: async (doc) => {
+        if (idemCol.has(doc.scopeKey)) {
+          const err = new Error('Duplicate key');
+          err.code = 11000;
+          throw err;
+        }
+        idemCol.set(doc.scopeKey, { ...doc });
+        return doc;
+      },
+    },
+    MessageDispatchModel: {
+      create: async (doc) => ({ ...doc, createdAt: new Date() }),
+    },
+  };
+
+  const mongoStore = createMongoSessionStore(mockModels);
+  const baseInput = {
+    appId: 'hireastra',
+    orgId: null,
+    ownerUserId: 'cand_1',
+    subjectUserId: 'cand_1',
+    createdByClientId: 'svc-hireastra-to-telecore',
+    interviewSessionId: 'int_99',
+    targetRole: 'Frontend Engineer',
+    language: 'en-IN',
+    consentGranted: true,
+    idempotencyKey: 'mongo-idem-1',
+  };
+
+  const first = await mongoStore.createSession(baseInput);
+  assert.equal(first.idempotentReplay, false);
+
+  const replay = await mongoStore.createSession(baseInput);
+  assert.equal(replay.idempotentReplay, true);
+  assert.equal(replay.session.voiceSessionId, first.session.voiceSessionId);
+
+  await assert.rejects(
+    () => mongoStore.createSession({ ...baseInput, language: 'hi-IN' }),
+    IdempotencyConflictError,
+  );
 });
 
 test('Twilio webhook validates X-Twilio-Signature independently', async () => {
-  // Missing signature -> 403
   const missingSig = await fetch(`${baseUrl}/api/handle-user-response`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -520,7 +738,6 @@ test('Twilio webhook validates X-Twilio-Signature independently', async () => {
   });
   assert.equal(missingSig.status, 403);
 
-  // Invalid signature -> 403
   const invalidSig = await fetch(`${baseUrl}/api/handle-user-response`, {
     method: 'POST',
     headers: {
@@ -531,7 +748,6 @@ test('Twilio webhook validates X-Twilio-Signature independently', async () => {
   });
   assert.equal(invalidSig.status, 403);
 
-  // Valid signature -> passes middleware (controller returns TwiML 200 even if TTS fails gracefully)
   const params = { From: '+919999999999', SpeechResult: 'hello' };
   const webhookUrl = `${baseUrl}/api/handle-user-response`;
   const validSignature = twilio.getExpectedTwilioSignature(

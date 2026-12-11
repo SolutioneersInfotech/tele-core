@@ -1,4 +1,9 @@
 const crypto = require('node:crypto');
+const {
+  VoiceSessionModel,
+  IdempotencyRecordModel,
+  MessageDispatchModel,
+} = require('../db/models');
 
 class IdempotencyConflictError extends Error {
   constructor(message = 'Idempotency-Key reused with different request parameters') {
@@ -13,125 +18,178 @@ function hashPayload(payload) {
   return crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
 
-function createSessionStore() {
-  const sessions = new Map();
-  const idempotencyIndex = new Map();
+function buildIdempotencyScopeKey({ appId, createdByClientId, ownerUserId, orgId, idempotencyKey }) {
+  return `${appId}:${createdByClientId}:${orgId || 'null'}:${ownerUserId || 'service'}:${idempotencyKey}`;
+}
+
+function buildCanonicalPayload(input) {
+  return {
+    externalSessionId: input.externalSessionId || null,
+    interviewSessionId: input.interviewSessionId || null,
+    targetRole: input.targetRole || null,
+    orgId: input.orgId || null,
+    ownerUserId: input.ownerUserId || null,
+    subjectUserId: input.subjectUserId || null,
+    language: input.language,
+    consentGranted: Boolean(input.consentGranted),
+    metadata: input.metadata || {},
+  };
+}
+
+function normalizeSessionDoc(doc) {
+  if (!doc) return null;
+  const plain = typeof doc.toObject === 'function' ? doc.toObject() : doc;
+  return {
+    voiceSessionId: plain.voiceSessionId,
+    appId: plain.appId,
+    orgId: plain.orgId ?? null,
+    ownerUserId: plain.ownerUserId ?? null,
+    subjectUserId: plain.subjectUserId ?? null,
+    createdByClientId: plain.createdByClientId,
+    externalSessionId: plain.externalSessionId ?? null,
+    interviewSessionId: plain.interviewSessionId ?? null,
+    targetRole: plain.targetRole ?? null,
+    language: plain.language,
+    consentGranted: Boolean(plain.consentGranted),
+    metadata: plain.metadata || {},
+    status: plain.status,
+    createdAt: plain.createdAt instanceof Date ? plain.createdAt.toISOString() : plain.createdAt,
+    updatedAt: plain.updatedAt instanceof Date ? plain.updatedAt.toISOString() : plain.updatedAt,
+    endedAt: plain.endedAt instanceof Date ? plain.endedAt.toISOString() : plain.endedAt ?? null,
+  };
+}
+
+function closeSocketsForSession(activeSockets, voiceSessionId) {
+  const sockets = activeSockets.get(voiceSessionId);
+  if (!sockets) return;
+  for (const ws of sockets) {
+    try {
+      if (ws.readyState === 1 || ws.readyState === 0) {
+        ws.close(1000, 'Session terminated');
+      }
+    } catch {
+      // ignore close errors
+    }
+  }
+  activeSockets.delete(voiceSessionId);
+}
+
+function createMongoSessionStore(models = {}) {
+  const Sessions = models.VoiceSessionModel || VoiceSessionModel;
+  const Idempotency = models.IdempotencyRecordModel || IdempotencyRecordModel;
+  const Messages = models.MessageDispatchModel || MessageDispatchModel;
   const activeSockets = new Map();
-  const messages = new Map();
 
-  function createSession({
-    appId,
-    orgId = null,
-    ownerUserId = null,
-    createdByClientId,
-    externalSessionId = null,
-    language = 'en-IN',
-    metadata = {},
-    idempotencyKey = null,
-  }) {
-    const canonicalPayload = {
-      externalSessionId: externalSessionId || null,
-      orgId: orgId || null,
-      ownerUserId: ownerUserId || null,
-      language,
-      metadata: metadata || {},
-    };
-    const payloadHash = hashPayload(canonicalPayload);
+  async function createSession(input) {
+    const payloadHash = hashPayload(buildCanonicalPayload(input));
 
-    if (idempotencyKey) {
-      const compositeKey = `${appId}:${idempotencyKey}`;
-      const existing = idempotencyIndex.get(compositeKey);
+    if (input.idempotencyKey) {
+      const scopeKey = buildIdempotencyScopeKey(input);
+      const existing = await Idempotency.findOne({ scopeKey }).lean();
       if (existing) {
         if (existing.payloadHash !== payloadHash) {
           throw new IdempotencyConflictError();
         }
-        const existingSession = sessions.get(existing.voiceSessionId);
+        const existingSession = await Sessions.findOne({ voiceSessionId: existing.voiceSessionId }).lean();
         if (existingSession) {
-          return { session: existingSession, idempotentReplay: true };
+          return { session: normalizeSessionDoc(existingSession), idempotentReplay: true };
         }
       }
 
-      const now = new Date().toISOString();
       const voiceSessionId = `vs_${crypto.randomUUID()}`;
-      const session = {
-        voiceSessionId,
-        appId,
-        orgId,
-        ownerUserId,
-        createdByClientId,
-        externalSessionId,
-        language,
-        metadata: metadata || {},
-        status: 'created',
-        createdAt: now,
-        updatedAt: now,
-        endedAt: null,
-      };
-      sessions.set(voiceSessionId, session);
-      idempotencyIndex.set(compositeKey, { voiceSessionId, payloadHash });
-      return { session, idempotentReplay: false };
-    }
-
-    const now = new Date().toISOString();
-    const voiceSessionId = `vs_${crypto.randomUUID()}`;
-    const session = {
-      voiceSessionId,
-      appId,
-      orgId,
-      ownerUserId,
-      createdByClientId,
-      externalSessionId,
-      language,
-      metadata: metadata || {},
-      status: 'created',
-      createdAt: now,
-      updatedAt: now,
-      endedAt: null,
-    };
-    sessions.set(voiceSessionId, session);
-    return { session, idempotentReplay: false };
-  }
-
-  function getSession(voiceSessionId) {
-    return sessions.get(voiceSessionId) || null;
-  }
-
-  function markSessionActive(voiceSessionId) {
-    const session = sessions.get(voiceSessionId);
-    if (!session || session.status === 'ended') return null;
-    if (session.status === 'created') {
-      session.status = 'active';
-      session.updatedAt = new Date().toISOString();
-    }
-    return session;
-  }
-
-  function terminateSession(voiceSessionId) {
-    const session = sessions.get(voiceSessionId);
-    if (!session) return null;
-
-    if (session.status !== 'ended') {
-      const now = new Date().toISOString();
-      session.status = 'ended';
-      session.updatedAt = now;
-      session.endedAt = now;
-    }
-
-    const sockets = activeSockets.get(voiceSessionId);
-    if (sockets) {
-      for (const ws of sockets) {
-        try {
-          if (ws.readyState === 1 || ws.readyState === 0) {
-            ws.close(1000, 'Session terminated');
+      try {
+        await Idempotency.create({
+          scopeKey,
+          appId: input.appId,
+          payloadHash,
+          voiceSessionId,
+        });
+      } catch (err) {
+        if (err && err.code === 11000) {
+          const raced = await Idempotency.findOne({ scopeKey }).lean();
+          if (raced) {
+            if (raced.payloadHash !== payloadHash) {
+              throw new IdempotencyConflictError();
+            }
+            const racedSession = await Sessions.findOne({ voiceSessionId: raced.voiceSessionId }).lean();
+            if (racedSession) {
+              return { session: normalizeSessionDoc(racedSession), idempotentReplay: true };
+            }
           }
-        } catch {
-          // ignore close errors
         }
+        throw err;
       }
-      activeSockets.delete(voiceSessionId);
+
+      const created = await Sessions.create({
+        voiceSessionId,
+        appId: input.appId,
+        orgId: input.orgId ?? null,
+        ownerUserId: input.ownerUserId ?? null,
+        subjectUserId: input.subjectUserId ?? null,
+        createdByClientId: input.createdByClientId,
+        externalSessionId: input.externalSessionId ?? null,
+        interviewSessionId: input.interviewSessionId ?? null,
+        targetRole: input.targetRole ?? null,
+        language: input.language || 'en-IN',
+        consentGranted: Boolean(input.consentGranted),
+        metadata: input.metadata || {},
+        status: 'created',
+        endedAt: null,
+      });
+
+      return { session: normalizeSessionDoc(created), idempotentReplay: false };
     }
 
-    return session;
+    const voiceSessionId = `vs_${crypto.randomUUID()}`;
+    const created = await Sessions.create({
+      voiceSessionId,
+      appId: input.appId,
+      orgId: input.orgId ?? null,
+      ownerUserId: input.ownerUserId ?? null,
+      subjectUserId: input.subjectUserId ?? null,
+      createdByClientId: input.createdByClientId,
+      externalSessionId: input.externalSessionId ?? null,
+      interviewSessionId: input.interviewSessionId ?? null,
+      targetRole: input.targetRole ?? null,
+      language: input.language || 'en-IN',
+      consentGranted: Boolean(input.consentGranted),
+      metadata: input.metadata || {},
+      status: 'created',
+      endedAt: null,
+    });
+
+    return { session: normalizeSessionDoc(created), idempotentReplay: false };
+  }
+
+  async function getSession(voiceSessionId) {
+    const doc = await Sessions.findOne({ voiceSessionId }).lean();
+    return normalizeSessionDoc(doc);
+  }
+
+  async function markSessionActive(voiceSessionId) {
+    const doc = await Sessions.findOneAndUpdate(
+      { voiceSessionId, status: 'created' },
+      { $set: { status: 'active' } },
+      { new: true },
+    ).lean();
+    return normalizeSessionDoc(doc);
+  }
+
+  async function terminateSession(voiceSessionId) {
+    const existing = await Sessions.findOne({ voiceSessionId }).lean();
+    if (!existing) return null;
+
+    let updated = existing;
+    if (existing.status !== 'ended') {
+      updated = await Sessions.findOneAndUpdate(
+        { voiceSessionId },
+        { $set: { status: 'ended', endedAt: new Date() } },
+        { new: true },
+      ).lean();
+    }
+
+    closeSocketsForSession(activeSockets, voiceSessionId);
+    return normalizeSessionDoc(updated);
   }
 
   function registerSocket(voiceSessionId, ws) {
@@ -139,7 +197,7 @@ function createSessionStore() {
       activeSockets.set(voiceSessionId, new Set());
     }
     activeSockets.get(voiceSessionId).add(ws);
-    markSessionActive(voiceSessionId);
+    void markSessionActive(voiceSessionId).catch(() => {});
   }
 
   function unregisterSocket(voiceSessionId, ws) {
@@ -151,7 +209,149 @@ function createSessionStore() {
     }
   }
 
-  function recordMessage({ appId, orgId = null, createdByClientId, to, channel = 'voice', template, metadata = {} }) {
+  async function recordMessage({ appId, orgId = null, createdByClientId, to, channel = 'voice', template, metadata = {} }) {
+    const messageId = `msg_${crypto.randomUUID()}`;
+    const doc = await Messages.create({
+      messageId,
+      appId,
+      orgId,
+      createdByClientId,
+      to,
+      channel,
+      template: template || null,
+      metadata: metadata || {},
+      status: 'accepted',
+    });
+    const plain = typeof doc.toObject === 'function' ? doc.toObject() : doc;
+    return {
+      messageId: plain.messageId,
+      appId: plain.appId,
+      orgId: plain.orgId ?? null,
+      createdByClientId: plain.createdByClientId,
+      to: plain.to,
+      channel: plain.channel,
+      template: plain.template,
+      metadata: plain.metadata || {},
+      status: plain.status,
+      createdAt: plain.createdAt instanceof Date ? plain.createdAt.toISOString() : plain.createdAt,
+    };
+  }
+
+  function clear() {
+    activeSockets.clear();
+  }
+
+  return {
+    createSession,
+    getSession,
+    markSessionActive,
+    terminateSession,
+    registerSocket,
+    unregisterSocket,
+    recordMessage,
+    clear,
+  };
+}
+
+function createMemorySessionStore() {
+  const sessions = new Map();
+  const idempotencyIndex = new Map();
+  const activeSockets = new Map();
+  const messages = new Map();
+
+  async function createSession(input) {
+    const payloadHash = hashPayload(buildCanonicalPayload(input));
+
+    if (input.idempotencyKey) {
+      const scopeKey = buildIdempotencyScopeKey(input);
+      const existing = idempotencyIndex.get(scopeKey);
+      if (existing) {
+        if (existing.payloadHash !== payloadHash) {
+          throw new IdempotencyConflictError();
+        }
+        const existingSession = sessions.get(existing.voiceSessionId);
+        if (existingSession) {
+          return { session: existingSession, idempotentReplay: true };
+        }
+      }
+    }
+
+    const now = new Date().toISOString();
+    const voiceSessionId = `vs_${crypto.randomUUID()}`;
+    const session = {
+      voiceSessionId,
+      appId: input.appId,
+      orgId: input.orgId ?? null,
+      ownerUserId: input.ownerUserId ?? null,
+      subjectUserId: input.subjectUserId ?? null,
+      createdByClientId: input.createdByClientId,
+      externalSessionId: input.externalSessionId ?? null,
+      interviewSessionId: input.interviewSessionId ?? null,
+      targetRole: input.targetRole ?? null,
+      language: input.language || 'en-IN',
+      consentGranted: Boolean(input.consentGranted),
+      metadata: input.metadata || {},
+      status: 'created',
+      createdAt: now,
+      updatedAt: now,
+      endedAt: null,
+    };
+
+    sessions.set(voiceSessionId, session);
+    if (input.idempotencyKey) {
+      const scopeKey = buildIdempotencyScopeKey(input);
+      idempotencyIndex.set(scopeKey, { voiceSessionId, payloadHash });
+    }
+    return { session, idempotentReplay: false };
+  }
+
+  async function getSession(voiceSessionId) {
+    return sessions.get(voiceSessionId) || null;
+  }
+
+  async function markSessionActive(voiceSessionId) {
+    const session = sessions.get(voiceSessionId);
+    if (!session || session.status === 'ended') return null;
+    if (session.status === 'created') {
+      session.status = 'active';
+      session.updatedAt = new Date().toISOString();
+    }
+    return session;
+  }
+
+  async function terminateSession(voiceSessionId) {
+    const session = sessions.get(voiceSessionId);
+    if (!session) return null;
+
+    if (session.status !== 'ended') {
+      const now = new Date().toISOString();
+      session.status = 'ended';
+      session.updatedAt = now;
+      session.endedAt = now;
+    }
+
+    closeSocketsForSession(activeSockets, voiceSessionId);
+    return session;
+  }
+
+  function registerSocket(voiceSessionId, ws) {
+    if (!activeSockets.has(voiceSessionId)) {
+      activeSockets.set(voiceSessionId, new Set());
+    }
+    activeSockets.get(voiceSessionId).add(ws);
+    void markSessionActive(voiceSessionId);
+  }
+
+  function unregisterSocket(voiceSessionId, ws) {
+    const sockets = activeSockets.get(voiceSessionId);
+    if (!sockets) return;
+    sockets.delete(ws);
+    if (sockets.size === 0) {
+      activeSockets.delete(voiceSessionId);
+    }
+  }
+
+  async function recordMessage({ appId, orgId = null, createdByClientId, to, channel = 'voice', template, metadata = {} }) {
     const messageId = `msg_${crypto.randomUUID()}`;
     const record = {
       messageId,
@@ -160,8 +360,8 @@ function createSessionStore() {
       createdByClientId,
       to,
       channel,
-      template,
-      metadata,
+      template: template || null,
+      metadata: metadata || {},
       status: 'accepted',
       createdAt: new Date().toISOString(),
     };
@@ -188,10 +388,14 @@ function createSessionStore() {
   };
 }
 
-const defaultSessionStore = createSessionStore();
+const defaultSessionStore = process.env.MONGODB_URI
+  ? createMongoSessionStore()
+  : createMemorySessionStore();
 
 module.exports = {
   IdempotencyConflictError,
-  createSessionStore,
+  createMongoSessionStore,
+  createMemorySessionStore,
+  createSessionStore: createMemorySessionStore,
   defaultSessionStore,
 };
