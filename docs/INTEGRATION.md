@@ -89,3 +89,15 @@ The following capabilities are **not** yet implemented on Tele-Core v1 and expli
 - `POST /api/twilio-calling-agent`, `POST /api/audio` — Protected (`telecore:calls.write`)
 - `GET /api/twilio-call-recordings`, `GET /api/play-recordings/:sid`, `GET /api/transcriptions`, `GET /uploads/*` — Protected (`telecore:calls.read` + **administrator privileges required**, since these legacy resources are not tenant/owner-isolated)
 - `POST /api/handle-user-response` — Protected via Twilio `X-Twilio-Signature` validation
+
+---
+
+## 4. Vendor-Independent Speech Synthesis (`TC-F01`)
+
+- **Interface (`server/tts/types.js`) & Orchestrator (`server/tts/ttsService.js`):** Supports `synthesize()`, `synthesizeStream()`, `listVoices()`, `getCapabilities()`, and usage reporting.
+- **Default & Per-Agent Providers:**
+  - **Google Cloud TTS (`google`, default):** Supports `wavenet`, `neural2`, and `chirp3-hd` tiers (`en-IN` default). Automatically uses SSML for `wavenet`/`neural2` and plain text for `chirp3-hd`.
+  - **Sarvam AI Bulbul v4 Flash (`sarvam`, selectable per agent):** Official REST (`https://api.sarvam.ai/text-to-speech`) and WebSocket (`wss://api.sarvam.ai/text-to-speech/ws`) APIs supporting `en-IN`, `hi-IN`, `hinglish`, and configurable speaker IDs.
+  - **ElevenLabs (`elevenlabs`, optional, disabled by default):** Enabled only when `ELEVENLABS_ENABLED=true`. No startup credential requirement.
+- **Resilience & Cost Controls:** Configurable fallback chain (`TTS_FALLBACK_PROVIDERS`), timeouts, bounded retries, no retry/fallback after partial audio delivery in streaming, per-application character quotas (`TTS_APP_CHAR_LIMITS_JSON`), and tenant-safe bounded greeting/prompt caching (`server/tts/cache.js`).
+- **Manual Benchmark:** `TTS_BENCHMARK_ENABLED=true node scripts/benchmark-tts.js`

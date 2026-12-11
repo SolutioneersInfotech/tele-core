@@ -7,7 +7,7 @@
     "start": "node index.js",
     "dev": "nodemon index.js",
     "test": "node --test test/**/*.test.js",
-    "check": "node --check index.js && node --check server/app.js && node --check server/routes.js && node --check server/routes/v1.js && node --check server/auth/authService.js && node --check server/auth/streamToken.js && node --check server/auth/twilioWebhook.js && node --check server/sessions/sessionStore.js"
+    "check": "node --check index.js && node --check server/app.js && node --check server/routes.js && node --check server/routes/v1.js && node --check server/auth/authService.js && node --check server/auth/streamToken.js && node --check server/auth/twilioWebhook.js && node --check server/sessions/sessionStore.js && node --check server/tts/ttsService.js && node --check server/tts/googleProvider.js && node --check server/tts/sarvamProvider.js && node --check server/tts/elevenlabsProvider.js"
   },
   "keywords": [],
   "author": "",

@@ -1,6 +1,6 @@
 const getDynamicResponse = require("../dialogueManager");
 const extractIntentEntities = require("../nlu");
-const elevenLabsTTS = require("./voice-train/elevenLabsTTS");
+const synthesizeSpeech = require("../tts");
 const twilio = require("twilio");
 const path = require("path");
 const fs = require("fs");
@@ -30,7 +30,7 @@ const userResponse = async (req, res) => {
       console.log("☎️ User wants to hang up → ending call.");
 
       const goodbyeText = "Alright, thank you for your time. Goodbye!";
-      const goodbyeBuffer = await elevenLabsTTS(goodbyeText);
+      const goodbyeBuffer = await synthesizeSpeech(goodbyeText, { cacheable: true });
       const filename = `${sessionId}_${Date.now()}_goodbye.mp3`;
       const filePath = path.join(dir, filename);
       fs.writeFileSync(filePath, goodbyeBuffer);
@@ -45,7 +45,7 @@ const userResponse = async (req, res) => {
     // If nothing heard, reprompt
     if (!speechResult) {
       const repromptText = "I did not catch that. Please speak after the beep.";
-      const repromptBuffer = await elevenLabsTTS(repromptText);
+      const repromptBuffer = await synthesizeSpeech(repromptText, { cacheable: true });
       const filename = `${sessionId}_${Date.now()}_reprompt.mp3`;
       const filePath = path.join(dir, filename);
       fs.writeFileSync(filePath, repromptBuffer);
@@ -75,7 +75,7 @@ const userResponse = async (req, res) => {
     console.log("👉 Reply:", reply);
 
     // TTS with ElevenLabs → save to /public/tts-audio
-    const audioBuffer = await elevenLabsTTS(reply);
+    const audioBuffer = await synthesizeSpeech(reply);
     const dir = path.join(__dirname, "../public/tts-audio");
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 

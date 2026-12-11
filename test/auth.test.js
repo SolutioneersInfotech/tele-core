@@ -128,6 +128,7 @@ test.before(async () => {
 
 test.after(async () => {
   if (server) {
+    server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
   }
 });
