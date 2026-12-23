@@ -16,7 +16,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@google-cloud/speech": "^7.1.0",
+    "@google-cloud/speech": "^8.3.1",
     "@google-cloud/text-to-speech": "^6.1.0",
     "@google/generative-ai": "^0.24.1",
     "@solutioneers/auth-core": "file:./vendor/solutioneers-auth-core-1.0.0.tgz",
