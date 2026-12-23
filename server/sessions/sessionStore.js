@@ -30,6 +30,12 @@ function buildCanonicalPayload(input) {
     orgId: input.orgId || null,
     ownerUserId: input.ownerUserId || null,
     subjectUserId: input.subjectUserId || null,
+    direction: input.direction || 'browser',
+    agentId: input.agentId || null,
+    contactId: input.contactId || null,
+    templateId: input.templateId || null,
+    toNumber: input.toNumber || null,
+    isTestCall: Boolean(input.isTestCall),
     language: input.language,
     consentGranted: Boolean(input.consentGranted),
     metadata: input.metadata || {},
@@ -52,7 +58,22 @@ function normalizeSessionDoc(doc) {
     language: plain.language,
     consentGranted: Boolean(plain.consentGranted),
     metadata: plain.metadata || {},
+    direction: plain.direction || 'browser',
+    agentId: plain.agentId ?? null,
+    agentVersion: plain.agentVersion ?? null,
+    contactId: plain.contactId ?? null,
+    templateId: plain.templateId ?? null,
+    toNumber: plain.toNumber ?? null,
+    fromNumber: plain.fromNumber ?? null,
+    providerCallSid: plain.providerCallSid ?? null,
+    isTestCall: Boolean(plain.isTestCall),
+    callStatus: plain.callStatus || plain.status || 'created',
     status: plain.status,
+    outcome: plain.outcome ?? null,
+    failureReason: plain.failureReason ?? null,
+    durationSeconds: Number(plain.durationSeconds || 0),
+    maxDurationSeconds: Number(plain.maxDurationSeconds || 600),
+    silenceCount: Number(plain.silenceCount || 0),
     createdAt: plain.createdAt instanceof Date ? plain.createdAt.toISOString() : plain.createdAt,
     updatedAt: plain.updatedAt instanceof Date ? plain.updatedAt.toISOString() : plain.updatedAt,
     endedAt: plain.endedAt instanceof Date ? plain.endedAt.toISOString() : plain.endedAt ?? null,
@@ -72,6 +93,40 @@ function closeSocketsForSession(activeSockets, voiceSessionId) {
     }
   }
   activeSockets.delete(voiceSessionId);
+}
+
+function buildSessionData(voiceSessionId, input) {
+  return {
+    voiceSessionId,
+    appId: input.appId,
+    orgId: input.orgId ?? null,
+    ownerUserId: input.ownerUserId ?? null,
+    subjectUserId: input.subjectUserId ?? null,
+    createdByClientId: input.createdByClientId,
+    externalSessionId: input.externalSessionId ?? null,
+    interviewSessionId: input.interviewSessionId ?? null,
+    targetRole: input.targetRole ?? null,
+    language: input.language || 'en-IN',
+    consentGranted: Boolean(input.consentGranted),
+    metadata: input.metadata || {},
+    direction: input.direction || 'browser',
+    agentId: input.agentId ?? null,
+    agentVersion: input.agentVersion ?? null,
+    contactId: input.contactId ?? null,
+    templateId: input.templateId ?? null,
+    toNumber: input.toNumber ?? null,
+    fromNumber: input.fromNumber ?? null,
+    providerCallSid: input.providerCallSid ?? null,
+    isTestCall: Boolean(input.isTestCall),
+    callStatus: input.callStatus || 'created',
+    status: input.status || 'created',
+    outcome: input.outcome ?? null,
+    failureReason: input.failureReason ?? null,
+    durationSeconds: Number(input.durationSeconds || 0),
+    maxDurationSeconds: Number(input.maxDurationSeconds || 600),
+    silenceCount: 0,
+    endedAt: null,
+  };
 }
 
 function createMongoSessionStore(models = {}) {
@@ -120,49 +175,65 @@ function createMongoSessionStore(models = {}) {
         throw err;
       }
 
-      const created = await Sessions.create({
-        voiceSessionId,
-        appId: input.appId,
-        orgId: input.orgId ?? null,
-        ownerUserId: input.ownerUserId ?? null,
-        subjectUserId: input.subjectUserId ?? null,
-        createdByClientId: input.createdByClientId,
-        externalSessionId: input.externalSessionId ?? null,
-        interviewSessionId: input.interviewSessionId ?? null,
-        targetRole: input.targetRole ?? null,
-        language: input.language || 'en-IN',
-        consentGranted: Boolean(input.consentGranted),
-        metadata: input.metadata || {},
-        status: 'created',
-        endedAt: null,
-      });
-
+      const created = await Sessions.create(buildSessionData(voiceSessionId, input));
       return { session: normalizeSessionDoc(created), idempotentReplay: false };
     }
 
     const voiceSessionId = `vs_${crypto.randomUUID()}`;
-    const created = await Sessions.create({
-      voiceSessionId,
-      appId: input.appId,
-      orgId: input.orgId ?? null,
-      ownerUserId: input.ownerUserId ?? null,
-      subjectUserId: input.subjectUserId ?? null,
-      createdByClientId: input.createdByClientId,
-      externalSessionId: input.externalSessionId ?? null,
-      interviewSessionId: input.interviewSessionId ?? null,
-      targetRole: input.targetRole ?? null,
-      language: input.language || 'en-IN',
-      consentGranted: Boolean(input.consentGranted),
-      metadata: input.metadata || {},
-      status: 'created',
-      endedAt: null,
-    });
-
+    const created = await Sessions.create(buildSessionData(voiceSessionId, input));
     return { session: normalizeSessionDoc(created), idempotentReplay: false };
   }
 
   async function getSession(voiceSessionId) {
     const doc = await Sessions.findOne({ voiceSessionId }).lean();
+    return normalizeSessionDoc(doc);
+  }
+
+  async function findByProviderCallSid(providerCallSid) {
+    const doc = await Sessions.findOne({ providerCallSid }).lean();
+    return normalizeSessionDoc(doc);
+  }
+
+  async function hasActiveCallTo(appId, orgId, toNumber) {
+    const doc = await Sessions.findOne({
+      appId,
+      orgId: orgId || null,
+      toNumber,
+      status: { $in: ['created', 'active'] },
+      callStatus: { $in: ['created', 'queued', 'initiated', 'ringing', 'in-progress'] },
+    }).lean();
+    return Boolean(doc);
+  }
+
+  async function listSessions(filter = {}, { limit = 50, offset = 0 } = {}) {
+    const query = {
+      appId: filter.appId,
+      orgId: filter.orgId ?? null,
+    };
+    if (filter.ownerUserId) query.ownerUserId = filter.ownerUserId;
+    if (filter.status) query.status = filter.status;
+    if (filter.callStatus) query.callStatus = filter.callStatus;
+    if (filter.direction) query.direction = filter.direction;
+    if (filter.agentId) query.agentId = filter.agentId;
+
+    const [docs, total] = await Promise.all([
+      Sessions.find(query).sort({ createdAt: -1 }).skip(offset).limit(limit).lean(),
+      Sessions.countDocuments(query),
+    ]);
+    return {
+      items: docs.map(normalizeSessionDoc),
+      total,
+      limit,
+      offset,
+    };
+  }
+
+  async function updateSession(voiceSessionId, patch) {
+    const doc = await Sessions.findOneAndUpdate(
+      { voiceSessionId },
+      { $set: patch },
+      { new: true },
+    ).lean();
     return normalizeSessionDoc(doc);
   }
 
@@ -175,7 +246,7 @@ function createMongoSessionStore(models = {}) {
     return normalizeSessionDoc(doc);
   }
 
-  async function terminateSession(voiceSessionId) {
+  async function terminateSession(voiceSessionId, extraPatch = {}) {
     const existing = await Sessions.findOne({ voiceSessionId }).lean();
     if (!existing) return null;
 
@@ -183,7 +254,14 @@ function createMongoSessionStore(models = {}) {
     if (existing.status !== 'ended') {
       updated = await Sessions.findOneAndUpdate(
         { voiceSessionId },
-        { $set: { status: 'ended', endedAt: new Date() } },
+        {
+          $set: {
+            status: 'ended',
+            callStatus: extraPatch.callStatus || (existing.direction === 'outbound' ? 'canceled' : 'ended'),
+            endedAt: new Date(),
+            ...extraPatch,
+          },
+        },
         { new: true },
       ).lean();
     }
@@ -244,6 +322,10 @@ function createMongoSessionStore(models = {}) {
   return {
     createSession,
     getSession,
+    findByProviderCallSid,
+    hasActiveCallTo,
+    listSessions,
+    updateSession,
     markSessionActive,
     terminateSession,
     registerSocket,
@@ -279,22 +361,9 @@ function createMemorySessionStore() {
     const now = new Date().toISOString();
     const voiceSessionId = `vs_${crypto.randomUUID()}`;
     const session = {
-      voiceSessionId,
-      appId: input.appId,
-      orgId: input.orgId ?? null,
-      ownerUserId: input.ownerUserId ?? null,
-      subjectUserId: input.subjectUserId ?? null,
-      createdByClientId: input.createdByClientId,
-      externalSessionId: input.externalSessionId ?? null,
-      interviewSessionId: input.interviewSessionId ?? null,
-      targetRole: input.targetRole ?? null,
-      language: input.language || 'en-IN',
-      consentGranted: Boolean(input.consentGranted),
-      metadata: input.metadata || {},
-      status: 'created',
+      ...buildSessionData(voiceSessionId, input),
       createdAt: now,
       updatedAt: now,
-      endedAt: null,
     };
 
     sessions.set(voiceSessionId, session);
@@ -309,6 +378,57 @@ function createMemorySessionStore() {
     return sessions.get(voiceSessionId) || null;
   }
 
+  async function findByProviderCallSid(providerCallSid) {
+    for (const s of sessions.values()) {
+      if (s.providerCallSid === providerCallSid) return s;
+    }
+    return null;
+  }
+
+  async function hasActiveCallTo(appId, orgId, toNumber) {
+    for (const s of sessions.values()) {
+      if (
+        s.appId === appId &&
+        (s.orgId || null) === (orgId || null) &&
+        s.toNumber === toNumber &&
+        s.status !== 'ended' &&
+        ['created', 'queued', 'initiated', 'ringing', 'in-progress'].includes(s.callStatus)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async function listSessions(filter = {}, { limit = 50, offset = 0 } = {}) {
+    const matched = Array.from(sessions.values())
+      .filter((s) => {
+        if (s.appId !== filter.appId) return false;
+        if ((s.orgId || null) !== (filter.orgId ?? null)) return false;
+        if (filter.ownerUserId && s.ownerUserId !== filter.ownerUserId) return false;
+        if (filter.status && s.status !== filter.status) return false;
+        if (filter.callStatus && s.callStatus !== filter.callStatus) return false;
+        if (filter.direction && s.direction !== filter.direction) return false;
+        if (filter.agentId && s.agentId !== filter.agentId) return false;
+        return true;
+      })
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+    return {
+      items: matched.slice(offset, offset + limit),
+      total: matched.length,
+      limit,
+      offset,
+    };
+  }
+
+  async function updateSession(voiceSessionId, patch) {
+    const session = sessions.get(voiceSessionId);
+    if (!session) return null;
+    Object.assign(session, patch, { updatedAt: new Date().toISOString() });
+    return session;
+  }
+
   async function markSessionActive(voiceSessionId) {
     const session = sessions.get(voiceSessionId);
     if (!session || session.status === 'ended') return null;
@@ -319,15 +439,18 @@ function createMemorySessionStore() {
     return session;
   }
 
-  async function terminateSession(voiceSessionId) {
+  async function terminateSession(voiceSessionId, extraPatch = {}) {
     const session = sessions.get(voiceSessionId);
     if (!session) return null;
 
     if (session.status !== 'ended') {
       const now = new Date().toISOString();
       session.status = 'ended';
+      session.callStatus =
+        extraPatch.callStatus || (session.direction === 'outbound' ? 'canceled' : 'ended');
       session.updatedAt = now;
       session.endedAt = now;
+      Object.assign(session, extraPatch);
     }
 
     closeSocketsForSession(activeSockets, voiceSessionId);
@@ -379,6 +502,10 @@ function createMemorySessionStore() {
   return {
     createSession,
     getSession,
+    findByProviderCallSid,
+    hasActiveCallTo,
+    listSessions,
+    updateSession,
     markSessionActive,
     terminateSession,
     registerSocket,

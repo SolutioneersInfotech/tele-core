@@ -1,0 +1,226 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const twilio = require('twilio');
+const { resolvePublicBaseUrl } = require('../services/telephonyService');
+const { createConversationEngine } = require('../engine/conversationEngine');
+const { defaultSessionStore } = require('../sessions/sessionStore');
+const { defaultSaasStore } = require('../services/saasStore');
+const { defaultTtsService } = require('../tts/index');
+
+const PUBLIC_AUDIO_DIR = path.join(__dirname, '..', 'public', 'tts-audio');
+
+function ensureAudioDir() {
+  if (!fs.existsSync(PUBLIC_AUDIO_DIR)) {
+    fs.mkdirSync(PUBLIC_AUDIO_DIR, { recursive: true });
+  }
+}
+
+function appendReplyToTwiml(gatherOrTwiml, { tts, text, publicBase, sessionId }) {
+  if (tts && Buffer.isBuffer(tts.audioBuffer) && tts.audioBuffer.length > 0) {
+    ensureAudioDir();
+    const filename = `${sessionId}_${Date.now()}.mp3`;
+    fs.writeFileSync(path.join(PUBLIC_AUDIO_DIR, filename), tts.audioBuffer);
+    gatherOrTwiml.play({ bargeIn: true }, `${publicBase}/tts-audio/${filename}`);
+  } else {
+    gatherOrTwiml.say({ language: 'en-IN' }, text);
+  }
+}
+
+function createTwilioWebhookHandlers(deps = {}) {
+  const sessionStore = deps.sessionStore || defaultSessionStore;
+  const saasStore = deps.saasStore || defaultSaasStore;
+  const ttsService = deps.ttsService || defaultTtsService;
+  const engine =
+    deps.conversationEngine ||
+    createConversationEngine({ sessionStore, saasStore, ttsService });
+
+  async function resolveSessionFromRequest(req) {
+    const querySessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : null;
+    if (querySessionId) {
+      const s = await sessionStore.getSession(querySessionId);
+      if (s) return s;
+    }
+    const callSid = typeof req.body?.CallSid === 'string' ? req.body.CallSid : null;
+    if (callSid) {
+      return sessionStore.findByProviderCallSid(callSid);
+    }
+    return null;
+  }
+
+  async function handleVoiceEntry(req, res) {
+    try {
+      const session = await resolveSessionFromRequest(req);
+      const publicBase = resolvePublicBaseUrl(req);
+      const twiml = new twilio.twiml.VoiceResponse();
+
+      if (!session || session.status === 'ended') {
+        twiml.say({ language: 'en-IN' }, 'This call session is no longer active. Goodbye.');
+        twiml.hangup();
+        return res.type('text/xml').send(twiml.toString());
+      }
+
+      const agent = session.agentId ? await saasStore.getAgent(session.agentId) : null;
+      const template = session.templateId ? await saasStore.getTemplate(session.templateId) : null;
+
+      await sessionStore.updateSession(session.voiceSessionId, {
+        status: 'active',
+        callStatus: 'in-progress',
+      });
+
+      const { text, tts } = await engine.startSessionGreeting({ session, agent, template });
+      const actionUrl = `${publicBase}/api/handle-user-response?sessionId=${encodeURIComponent(session.voiceSessionId)}`;
+      const gather = twiml.gather({
+        input: 'speech',
+        language: session.language || 'en-IN',
+        speechTimeout: 'auto',
+        action: actionUrl,
+        method: 'POST',
+        timeout: 4,
+      });
+      appendReplyToTwiml(gather, { tts, text, publicBase, sessionId: session.voiceSessionId });
+      twiml.redirect({ method: 'POST' }, actionUrl);
+
+      return res.type('text/xml').send(twiml.toString());
+    } catch {
+      const fail = new twilio.twiml.VoiceResponse();
+      fail.say({ language: 'en-IN' }, 'Sorry, there was a system error. Goodbye.');
+      fail.hangup();
+      return res.type('text/xml').send(fail.toString());
+    }
+  }
+
+  async function handleUserResponse(req, res) {
+    try {
+      const speechResult = String(req.body?.SpeechResult || '').trim();
+      const publicBase = resolvePublicBaseUrl(req);
+      const session = await resolveSessionFromRequest(req);
+
+      if (!session) {
+        // Fallback isolated ephemeral session if called via legacy flow without sessionId
+        const fallbackId = String(req.body?.CallSid || req.body?.From || 'unknown').replace(/\W+/g, '');
+        const ephemeralSession = {
+          voiceSessionId: fallbackId,
+          appId: 'tele-core',
+          orgId: null,
+          language: 'en-IN',
+          silenceCount: 0,
+        };
+        const turn = await engine.processTurn({ session: ephemeralSession, userText: speechResult });
+        const twiml = new twilio.twiml.VoiceResponse();
+        if (turn.action === 'hangup') {
+          appendReplyToTwiml(twiml, { tts: turn.tts, text: turn.reply, publicBase, sessionId: fallbackId });
+          twiml.hangup();
+        } else {
+          const actionUrl = `${publicBase}/api/handle-user-response`;
+          const gather = twiml.gather({
+            input: 'speech',
+            language: 'en-IN',
+            speechTimeout: 'auto',
+            action: actionUrl,
+            method: 'POST',
+            timeout: 3,
+          });
+          appendReplyToTwiml(gather, { tts: turn.tts, text: turn.reply, publicBase, sessionId: fallbackId });
+        }
+        return res.type('text/xml').send(twiml.toString());
+      }
+
+      if (session.status === 'ended') {
+        const endedTwiml = new twilio.twiml.VoiceResponse();
+        endedTwiml.say({ language: 'en-IN' }, 'This call has ended. Goodbye.');
+        endedTwiml.hangup();
+        return res.type('text/xml').send(endedTwiml.toString());
+      }
+
+      const agent = session.agentId ? await saasStore.getAgent(session.agentId) : null;
+      const template = session.templateId ? await saasStore.getTemplate(session.templateId) : null;
+      const turn = await engine.processTurn({ session, userText: speechResult, agent, template });
+
+      const twiml = new twilio.twiml.VoiceResponse();
+      if (turn.action === 'hangup') {
+        appendReplyToTwiml(twiml, {
+          tts: turn.tts,
+          text: turn.reply,
+          publicBase,
+          sessionId: session.voiceSessionId,
+        });
+        twiml.hangup();
+        await sessionStore.terminateSession(session.voiceSessionId, {
+          callStatus: 'completed',
+          outcome: turn.outcome || 'completed',
+        });
+        return res.type('text/xml').send(twiml.toString());
+      }
+
+      const actionUrl = `${publicBase}/api/handle-user-response?sessionId=${encodeURIComponent(session.voiceSessionId)}`;
+      const gather = twiml.gather({
+        input: 'speech',
+        language: session.language || 'en-IN',
+        speechTimeout: 'auto',
+        action: actionUrl,
+        method: 'POST',
+        timeout: 4,
+      });
+      appendReplyToTwiml(gather, {
+        tts: turn.tts,
+        text: turn.reply,
+        publicBase,
+        sessionId: session.voiceSessionId,
+      });
+      twiml.redirect({ method: 'POST' }, actionUrl);
+
+      return res.type('text/xml').send(twiml.toString());
+    } catch {
+      const fail = new twilio.twiml.VoiceResponse();
+      fail.say({ language: 'en-IN' }, 'Sorry, there was a system error. Please try again.');
+      fail.hangup();
+      return res.type('text/xml').send(fail.toString());
+    }
+  }
+
+  async function handleStatusCallback(req, res) {
+    try {
+      const session = await resolveSessionFromRequest(req);
+      if (!session) {
+        return res.status(404).json({ code: 'session_not_found', message: 'Voice session not found' });
+      }
+
+      const rawStatus = String(req.body?.CallStatus || '').toLowerCase();
+      const durationSeconds = Number(req.body?.CallDuration || 0);
+      const terminalStatuses = new Set(['completed', 'failed', 'busy', 'no-answer', 'canceled']);
+
+      if (terminalStatuses.has(rawStatus)) {
+        const wasEnded = session.status === 'ended';
+        await sessionStore.terminateSession(session.voiceSessionId, {
+          callStatus: rawStatus,
+          durationSeconds: Number.isFinite(durationSeconds) ? durationSeconds : 0,
+          outcome: session.outcome || rawStatus,
+          failureReason:
+            rawStatus === 'failed' ? req.body?.ErrorMessage || 'Provider call failed' : session.failureReason,
+        });
+        if (!wasEnded) {
+          await saasStore.releaseCallSlot(session.appId, session.orgId, durationSeconds);
+        }
+      } else if (rawStatus) {
+        await sessionStore.updateSession(session.voiceSessionId, {
+          callStatus: rawStatus,
+          status: rawStatus === 'in-progress' ? 'active' : session.status,
+        });
+      }
+
+      return res.status(200).json({ received: true, voiceSessionId: session.voiceSessionId, callStatus: rawStatus });
+    } catch {
+      return res.status(500).json({ code: 'internal_error', message: 'Failed to process status callback' });
+    }
+  }
+
+  return {
+    handleVoiceEntry,
+    handleUserResponse,
+    handleStatusCallback,
+  };
+}
+
+module.exports = {
+  createTwilioWebhookHandlers,
+};

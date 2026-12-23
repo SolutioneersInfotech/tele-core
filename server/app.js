@@ -9,10 +9,16 @@ const { getAuthConfig } = require('./auth/config');
 const { createLegacyApiRouter } = require('./routes');
 const { createV1Router } = require('./routes/v1');
 const { defaultSessionStore } = require('./sessions/sessionStore');
+const { defaultSaasStore } = require('./services/saasStore');
+const { defaultTtsService } = require('./tts/index');
+const { defaultTelephonyService } = require('./services/telephonyService');
 
 function createApp(deps = {}) {
   const authService = deps.authService || defaultAuthService;
   const sessionStore = deps.sessionStore || defaultSessionStore;
+  const saasStore = deps.saasStore || defaultSaasStore;
+  const ttsService = deps.ttsService || defaultTtsService;
+  const telephonyService = deps.telephonyService || defaultTelephonyService;
   const app = express();
 
   const allowedOrigins = new Set(getAuthConfig().corsAllowedOrigins);
@@ -98,8 +104,20 @@ function createApp(deps = {}) {
     sttLogic.getTranscriptions,
   );
 
-  app.use('/api/v1', createV1Router({ authService, sessionStore }));
-  app.use('/api', createLegacyApiRouter({ authService }));
+  app.use(
+    '/api/v1',
+    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService }),
+  );
+  app.use(
+    '/api',
+    createLegacyApiRouter({
+      authService,
+      sessionStore,
+      saasStore,
+      ttsService,
+      conversationEngine: deps.conversationEngine,
+    }),
+  );
 
   return app;
 }

@@ -90,7 +90,7 @@ const handleAudioUpload = async (req, res) => {
       nlu: nluResult,
       reply: botReply,
       audioBase64,
-      textFileUrl: `http://localhost:5000/uploads/${textFilename}`
+      textFileUrl: `/uploads/${textFilename}`
     });
 
   } catch (error) {
@@ -111,7 +111,7 @@ const getTranscriptions = (req, res) => {
       .filter(file => file.endsWith('_transcription.txt'))
       .map(file => ({
         filename: file,
-        url: `http://localhost:5000/uploads/${file}`,
+        url: `/uploads/${file}`,
         created: fs.statSync(path.join(uploadsDir, file)).birthtime
       }))
       .sort((a, b) => new Date(b.created) - new Date(a.created));

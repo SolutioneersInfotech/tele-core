@@ -5,6 +5,10 @@ const { getAuthConfig } = require('../auth/config');
 const { assertSessionAccess, AuthPolicyError, defaultAuthService } = require('../auth/authService');
 const { issueStreamToken } = require('../auth/streamToken');
 const { defaultSessionStore, IdempotencyConflictError } = require('../sessions/sessionStore');
+const { defaultSaasStore, getQuotaConfig } = require('../services/saasStore');
+const { defaultTtsService } = require('../tts/index');
+const { defaultTelephonyService, isValidE164, resolvePublicBaseUrl, isTwilioConfigured } = require('../services/telephonyService');
+const { isMongoConnected } = require('../db/mongo');
 
 const OPENAPI_PATH = path.join(__dirname, '..', '..', 'docs', 'openapi.json');
 
@@ -20,7 +24,19 @@ function formatSessionDto(session) {
     language: session.language,
     consentGranted: Boolean(session.consentGranted),
     metadata: session.metadata || {},
+    direction: session.direction || 'browser',
+    agentId: session.agentId ?? null,
+    agentVersion: session.agentVersion ?? null,
+    contactId: session.contactId ?? null,
+    templateId: session.templateId ?? null,
+    toNumber: session.toNumber ?? null,
+    providerCallSid: session.providerCallSid ?? null,
+    isTestCall: Boolean(session.isTestCall),
+    callStatus: session.callStatus || session.status || 'created',
     status: session.status,
+    outcome: session.outcome ?? null,
+    failureReason: session.failureReason ?? null,
+    durationSeconds: Number(session.durationSeconds || 0),
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
     endedAt: session.endedAt,
@@ -93,6 +109,8 @@ function validateCreateSessionBody(body) {
     externalSessionId: typeof body.externalSessionId === 'string' ? body.externalSessionId.trim() : null,
     interviewSessionId,
     targetRole,
+    agentId: typeof body.agentId === 'string' && body.agentId.trim() ? body.agentId.trim() : null,
+    templateId: typeof body.templateId === 'string' && body.templateId.trim() ? body.templateId.trim() : null,
     consentGranted: true,
     metadata: {
       ...rawMeta,
@@ -112,11 +130,64 @@ function resolveWsEndpoint(req) {
   return `${wsProto}://${host}/ws`;
 }
 
+function getProviderStatuses(ttsService) {
+  const googleConfigured = Boolean(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON);
+  const sarvamConfigured = Boolean(process.env.SARVAM_API_KEY);
+  const elevenEnabled = process.env.ELEVENLABS_ENABLED === 'true';
+  const elevenConfigured = elevenEnabled && Boolean(process.env.ELEVENLABS_API_KEY && process.env.ELEVENLABS_VOICE_ID);
+
+  return {
+    defaultTtsProvider: process.env.TTS_DEFAULT_PROVIDER || 'google',
+    tts: {
+      google: {
+        enabled: true,
+        configured: googleConfigured,
+        capabilities: ttsService.providers.get('google')?.getCapabilities() || {},
+      },
+      sarvam: {
+        enabled: true,
+        configured: sarvamConfigured,
+        capabilities: ttsService.providers.get('sarvam')?.getCapabilities() || {},
+      },
+      elevenlabs: {
+        enabled: elevenEnabled,
+        configured: elevenConfigured,
+        capabilities: ttsService.providers.get('elevenlabs')?.getCapabilities() || {},
+      },
+    },
+    telephony: {
+      twilioConfigured: isTwilioConfigured(),
+    },
+    llm: {
+      geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+      model: process.env.GEMINI_MODEL || 'gemini-2.0-flash',
+    },
+    storage: {
+      mongoConfigured: Boolean(process.env.MONGODB_URI),
+      mongoConnected: isMongoConnected(),
+    },
+  };
+}
+
+function handleRouteError(res, err, fallbackMessage) {
+  if (err instanceof IdempotencyConflictError || err instanceof AuthPolicyError) {
+    return res.status(err.status).json({ code: err.code, message: err.message });
+  }
+  if (err && typeof err.status === 'number' && typeof err.code === 'string') {
+    return res.status(err.status).json({ code: err.code, message: err.message });
+  }
+  return res.status(500).json({ code: 'internal_error', message: fallbackMessage });
+}
+
 function createV1Router(deps = {}) {
   const authService = deps.authService || defaultAuthService;
   const sessionStore = deps.sessionStore || defaultSessionStore;
+  const saasStore = deps.saasStore || defaultSaasStore;
+  const ttsService = deps.ttsService || defaultTtsService;
+  const telephonyService = deps.telephonyService || defaultTelephonyService;
   const router = express.Router();
 
+  // --- Health, Readiness, OpenAPI & Identity ---
   router.get('/health', (_req, res) => {
     const cfg = getAuthConfig();
     res.json({
@@ -132,6 +203,24 @@ function createV1Router(deps = {}) {
     });
   });
 
+  router.get('/ready', (_req, res) => {
+    const mongoRequired = Boolean(process.env.MONGODB_URI);
+    const mongoOk = !mongoRequired || isMongoConnected();
+    const streamSecretOk =
+      process.env.NODE_ENV !== 'production' || Boolean(process.env.TELECORE_STREAM_SIGNING_SECRET);
+
+    const ready = mongoOk && streamSecretOk;
+    return res.status(ready ? 200 : 503).json({
+      ready,
+      checks: {
+        mongodb: mongoRequired ? (mongoOk ? 'connected' : 'disconnected') : 'in_memory_dev',
+        streamSigningSecret: streamSecretOk ? 'configured' : 'missing',
+      },
+      providers: getProviderStatuses(ttsService),
+      timestamp: new Date().toISOString(),
+    });
+  });
+
   router.get('/openapi.json', (_req, res) => {
     try {
       const spec = JSON.parse(fs.readFileSync(OPENAPI_PATH, 'utf8'));
@@ -140,6 +229,600 @@ function createV1Router(deps = {}) {
       return res.status(500).json({ code: 'openapi_unavailable', message: 'OpenAPI specification not found' });
     }
   });
+
+  router.get(
+    '/me',
+    authService.authenticate({ allowedFlows: ['access', 'service'] }),
+    (req, res) => {
+      res.json({
+        flow: req.authContext.flow,
+        userId: req.authContext.userId,
+        clientId: req.authContext.clientId,
+        appId: req.authContext.appId,
+        orgId: req.authContext.orgId,
+        roles: req.authContext.roles,
+        permissions: req.authContext.permissions,
+        scopes: req.authContext.scopes,
+        email: req.auth.email || null,
+      });
+    },
+  );
+
+  router.get(
+    '/tts/providers',
+    authService.authenticate({ allowedFlows: ['access', 'service'] }),
+    async (_req, res) => {
+      const voices = await ttsService.listVoices();
+      res.json({
+        ...getProviderStatuses(ttsService),
+        voices,
+      });
+    },
+  );
+
+  // --- Dashboard Summary ---
+  router.get(
+    '/dashboard/summary',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.read'],
+      requiredScopes: ['telecore:calls.read'],
+    }),
+    async (req, res) => {
+      try {
+        const filter = {
+          appId: req.authContext.appId,
+          orgId: req.authContext.orgId || null,
+        };
+        if (req.authContext.flow === 'user' && !req.authContext.isAdmin) {
+          filter.ownerUserId = req.authContext.userId;
+        }
+
+        const [{ items, total }, usage, agents, contacts, templates] = await Promise.all([
+          sessionStore.listSessions(filter, { limit: 100, offset: 0 }),
+          saasStore.getUsageSummary(req.authContext.appId, req.authContext.orgId),
+          saasStore.listAgents(req.authContext),
+          saasStore.listContacts(req.authContext),
+          saasStore.listTemplates(req.authContext),
+        ]);
+
+        const completedCalls = items.filter((s) => s.callStatus === 'completed' || s.status === 'ended').length;
+        const failedCalls = items.filter((s) => ['failed', 'busy', 'no-answer'].includes(s.callStatus)).length;
+        const activeCalls = items.filter((s) => s.status !== 'ended').length;
+        const successRate = total > 0 ? Number(((completedCalls / total) * 100).toFixed(1)) : 0;
+        const totalDuration = items.reduce((acc, s) => acc + Number(s.durationSeconds || 0), 0);
+        const avgDurationSeconds = total > 0 ? Math.round(totalDuration / total) : 0;
+
+        res.json({
+          metrics: {
+            totalCalls: total,
+            completedCalls,
+            failedCalls,
+            activeCalls,
+            successRate,
+            avgDurationSeconds,
+            agentsCount: agents.length,
+            contactsCount: contacts.length,
+            templatesCount: templates.length,
+          },
+          usage,
+          recentCalls: items.slice(0, 10).map(formatSessionDto),
+          providers: getProviderStatuses(ttsService),
+        });
+      } catch (err) {
+        return handleRouteError(res, err, 'Failed to build dashboard summary');
+      }
+    },
+  );
+
+  // --- Agents CRUD ---
+  router.get(
+    '/agents',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.read'],
+      requiredScopes: ['telecore:calls.read'],
+    }),
+    async (req, res) => {
+      try {
+        const items = await saasStore.listAgents(req.authContext);
+        res.json({ items });
+      } catch (err) {
+        return handleRouteError(res, err, 'Failed to list agents');
+      }
+    },
+  );
+
+  router.post(
+    '/agents',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.write'],
+      requiredScopes: ['telecore:calls.write'],
+    }),
+    async (req, res) => {
+      try {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        if (typeof body.name !== 'string' || !body.name.trim()) {
+          throw new AuthPolicyError(400, 'validation_error', 'Agent name is required');
+        }
+        if (typeof body.systemPrompt !== 'string' || !body.systemPrompt.trim()) {
+          throw new AuthPolicyError(400, 'validation_error', 'Agent systemPrompt is required');
+        }
+        const provider = body.ttsProvider || 'google';
+        if (!['google', 'sarvam', 'elevenlabs'].includes(provider)) {
+          throw new AuthPolicyError(400, 'validation_error', 'ttsProvider must be google, sarvam, or elevenlabs');
+        }
+        if (provider === 'elevenlabs' && process.env.ELEVENLABS_ENABLED !== 'true') {
+          throw new AuthPolicyError(400, 'provider_disabled', 'ElevenLabs is disabled by default (ELEVENLABS_ENABLED=true required)');
+        }
+        const agent = await saasStore.createAgent(req.authContext, {
+          name: body.name.trim(),
+          useCase: body.useCase,
+          systemPrompt: body.systemPrompt.trim(),
+          greeting: typeof body.greeting === 'string' ? body.greeting.trim() : undefined,
+          language: typeof body.language === 'string' ? body.language.trim() : 'en-IN',
+          ttsProvider: provider,
+          voiceId: typeof body.voiceId === 'string' ? body.voiceId.trim() : null,
+          modelTier: typeof body.modelTier === 'string' ? body.modelTier.trim() : null,
+          objectives: Array.isArray(body.objectives) ? body.objectives.map(String) : [],
+          maxTurns: body.maxTurns,
+        });
+        return res.status(201).json(agent);
+      } catch (err) {
+        return handleRouteError(res, err, 'Failed to create agent');
+      }
+    },
+  );
+
+  router.get(
+    '/agents/:agentId',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.read'],
+      requiredScopes: ['telecore:calls.read'],
+    }),
+    async (req, res) => {
+      try {
+        const agent = await saasStore.getAgent(req.params.agentId, req.authContext);
+        res.json(agent);
+      } catch (err) {
+        return handleRouteError(res, err, 'Failed to fetch agent');
+      }
+    },
+  );
+
+  router.put(
+    '/agents/:agentId',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.write'],
+      requiredScopes: ['telecore:calls.write'],
+    }),
+    async (req, res) => {
+      try {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        if (body.ttsProvider === 'elevenlabs' && process.env.ELEVENLABS_ENABLED !== 'true') {
+          throw new AuthPolicyError(400, 'provider_disabled', 'ElevenLabs is disabled by default');
+        }
+        const updated = await saasStore.updateAgent(req.params.agentId, req.authContext, body);
+        res.json(updated);
+      } catch (err) {
+        return handleRouteError(res, err, 'Failed to update agent');
+      }
+    },
+  );
+
+  router.delete(
+    '/agents/:agentId',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.write'],
+      requiredScopes: ['telecore:calls.write'],
+    }),
+    async (req, res) => {
+      try {
+        await saasStore.deleteAgent(req.params.agentId, req.authContext);
+        res.status(204).send();
+      } catch (err) {
+        return handleRouteError(res, err, 'Failed to delete agent');
+      }
+    },
+  );
+
+  // --- Contacts CRUD ---
+  router.get(
+    '/contacts',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.read'],
+      requiredScopes: ['telecore:calls.read'],
+    }),
+    async (req, res) => {
+      try {
+        const items = await saasStore.listContacts(req.authContext);
+        res.json({ items });
+      } catch (err) {
+        return handleRouteError(res, err, 'Failed to list contacts');
+      }
+    },
+  );
+
+  router.post(
+    '/contacts',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.write'],
+      requiredScopes: ['telecore:calls.write'],
+    }),
+    async (req, res) => {
+      try {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        if (typeof body.name !== 'string' || !body.name.trim()) {
+          throw new AuthPolicyError(400, 'validation_error', 'Contact name is required');
+        }
+        if (!isValidE164(body.phone)) {
+          throw new AuthPolicyError(400, 'validation_error', 'Valid E.164 phone number (e.g. +919876543210) is required');
+        }
+        const contact = await saasStore.createContact(req.authContext, {
+          name: body.name.trim(),
+          phone: body.phone.trim(),
+          email: typeof body.email === 'string' ? body.email.trim() : null,
+          company: typeof body.company === 'string' ? body.company.trim() : null,
+          tags: Array.isArray(body.tags) ? body.tags.map(String) : [],
+          consentStatus: body.consentStatus || 'pending',
+          optedOut: Boolean(body.optedOut),
+          metadata: body.metadata && typeof body.metadata === 'object' ? body.metadata : {},
+        });
+        res.status(201).json(contact);
+      } catch (err) {
+        return handleRouteError(res, err, 'Failed to create contact');
+      }
+    },
+  );
+
+  router.get(
+    '/contacts/:contactId',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.read'],
+      requiredScopes: ['telecore:calls.read'],
+    }),
+    async (req, res) => {
+      try {
+        const contact = await saasStore.getContact(req.params.contactId, req.authContext);
+        res.json(contact);
+      } catch (err) {
+        return handleRouteError(res, err, 'Failed to fetch contact');
+      }
+    },
+  );
+
+  router.put(
+    '/contacts/:contactId',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.write'],
+      requiredScopes: ['telecore:calls.write'],
+    }),
+    async (req, res) => {
+      try {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        if (body.phone !== undefined && !isValidE164(body.phone)) {
+          throw new AuthPolicyError(400, 'validation_error', 'Valid E.164 phone number is required');
+        }
+        const updated = await saasStore.updateContact(req.params.contactId, req.authContext, body);
+        res.json(updated);
+      } catch (err) {
+        return handleRouteError(res, err, 'Failed to update contact');
+      }
+    },
+  );
+
+  router.delete(
+    '/contacts/:contactId',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.write'],
+      requiredScopes: ['telecore:calls.write'],
+    }),
+    async (req, res) => {
+      try {
+        await saasStore.deleteContact(req.params.contactId, req.authContext);
+        res.status(204).send();
+      } catch (err) {
+        return handleRouteError(res, err, 'Failed to delete contact');
+      }
+    },
+  );
+
+  // --- Call Templates CRUD ---
+  router.get(
+    '/templates',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.read'],
+      requiredScopes: ['telecore:calls.read'],
+    }),
+    async (req, res) => {
+      try {
+        const items = await saasStore.listTemplates(req.authContext);
+        res.json({ items });
+      } catch (err) {
+        return handleRouteError(res, err, 'Failed to list templates');
+      }
+    },
+  );
+
+  router.post(
+    '/templates',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.write'],
+      requiredScopes: ['telecore:calls.write'],
+    }),
+    async (req, res) => {
+      try {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        if (typeof body.title !== 'string' || !body.title.trim()) {
+          throw new AuthPolicyError(400, 'validation_error', 'Template title is required');
+        }
+        const template = await saasStore.createTemplate(req.authContext, {
+          title: body.title.trim(),
+          type: body.type,
+          description: typeof body.description === 'string' ? body.description : '',
+          callContext: typeof body.callContext === 'string' ? body.callContext : '',
+          questions: Array.isArray(body.questions) ? body.questions.map(String) : [],
+          desiredOutcome: typeof body.desiredOutcome === 'string' ? body.desiredOutcome : '',
+          agentId: typeof body.agentId === 'string' ? body.agentId : null,
+        });
+        res.status(201).json(template);
+      } catch (err) {
+        return handleRouteError(res, err, 'Failed to create template');
+      }
+    },
+  );
+
+  router.get(
+    '/templates/:templateId',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.read'],
+      requiredScopes: ['telecore:calls.read'],
+    }),
+    async (req, res) => {
+      try {
+        const template = await saasStore.getTemplate(req.params.templateId, req.authContext);
+        res.json(template);
+      } catch (err) {
+        return handleRouteError(res, err, 'Failed to fetch template');
+      }
+    },
+  );
+
+  router.put(
+    '/templates/:templateId',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.write'],
+      requiredScopes: ['telecore:calls.write'],
+    }),
+    async (req, res) => {
+      try {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const updated = await saasStore.updateTemplate(req.params.templateId, req.authContext, body);
+        res.json(updated);
+      } catch (err) {
+        return handleRouteError(res, err, 'Failed to update template');
+      }
+    },
+  );
+
+  router.delete(
+    '/templates/:templateId',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.write'],
+      requiredScopes: ['telecore:calls.write'],
+    }),
+    async (req, res) => {
+      try {
+        await saasStore.deleteTemplate(req.params.templateId, req.authContext);
+        res.status(204).send();
+      } catch (err) {
+        return handleRouteError(res, err, 'Failed to delete template');
+      }
+    },
+  );
+
+  // --- Individual & Test Outbound Calls ---
+  async function handleCreateOutboundCall(req, res, forceTestCall = false) {
+    try {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const headerKey = req.headers['idempotency-key'];
+      const idempotencyKey =
+        typeof headerKey === 'string' && headerKey.trim()
+          ? headerKey.trim()
+          : typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim()
+            ? body.idempotencyKey.trim()
+            : null;
+
+      let agent = null;
+      if (body.agentId) {
+        agent = await saasStore.getAgent(body.agentId, req.authContext);
+      }
+
+      let template = null;
+      if (body.templateId) {
+        template = await saasStore.getTemplate(body.templateId, req.authContext);
+      }
+
+      let contact = null;
+      let toNumber = typeof body.to === 'string' ? body.to.trim() : null;
+
+      if (body.contactId) {
+        contact = await saasStore.getContact(body.contactId, req.authContext);
+        toNumber = contact.phone;
+        if (contact.optedOut) {
+          throw new AuthPolicyError(403, 'contact_opted_out', 'Cannot call a contact who has opted out');
+        }
+        if (contact.consentStatus !== 'granted') {
+          throw new AuthPolicyError(403, 'consent_required', 'Contact consentStatus must be "granted" before calling');
+        }
+      } else {
+        if (!isValidE164(toNumber)) {
+          throw new AuthPolicyError(400, 'validation_error', 'Valid E.164 "to" phone number or contactId is required');
+        }
+        if (body.consentGranted !== true) {
+          throw new AuthPolicyError(400, 'consent_required', 'Explicit consentGranted=true is required before initiating an outbound call');
+        }
+        // Check tenant opt-out list by phone number
+        const allContacts = await saasStore.listContacts(req.authContext);
+        const optedOutMatch = allContacts.find((c) => c.phone === toNumber && c.optedOut);
+        if (optedOutMatch) {
+          throw new AuthPolicyError(403, 'contact_opted_out', 'This phone number has opted out of calls');
+        }
+      }
+
+      // Duplicate active call prevention
+      const alreadyActive = await sessionStore.hasActiveCallTo(
+        req.authContext.appId,
+        req.authContext.orgId,
+        toNumber,
+      );
+      if (alreadyActive && !idempotencyKey) {
+        throw new AuthPolicyError(409, 'duplicate_active_call', 'An active call to this phone number is already in progress');
+      }
+
+      const quotaCfg = getQuotaConfig();
+      const maxDurationSeconds = Math.min(
+        Number(body.maxDurationSeconds || quotaCfg.maxCallDurationSeconds),
+        quotaCfg.maxCallDurationSeconds,
+      );
+
+      // Reserve call quota & concurrency slot
+      await saasStore.checkAndReserveCallQuota(req.authContext.appId, req.authContext.orgId);
+
+      const { session, idempotentReplay } = await sessionStore.createSession({
+        appId: req.authContext.appId,
+        orgId: req.authContext.orgId,
+        ownerUserId: req.authContext.userId,
+        subjectUserId: contact?.contactId || req.authContext.userId,
+        createdByClientId: req.authContext.clientId,
+        direction: 'outbound',
+        agentId: agent?.agentId || null,
+        agentVersion: agent?.version || null,
+        contactId: contact?.contactId || null,
+        templateId: template?.templateId || null,
+        toNumber,
+        isTestCall: forceTestCall || Boolean(body.isTestCall),
+        callStatus: 'queued',
+        status: 'created',
+        language: agent?.language || (typeof body.language === 'string' ? body.language : 'en-IN'),
+        consentGranted: true,
+        maxDurationSeconds,
+        metadata: body.metadata && typeof body.metadata === 'object' ? body.metadata : {},
+        idempotencyKey,
+      });
+
+      if (idempotentReplay) {
+        await saasStore.releaseCallSlot(req.authContext.appId, req.authContext.orgId, 0);
+        return res.status(200).json({ ...formatSessionDto(session), idempotentReplay: true });
+      }
+
+      const publicBase = resolvePublicBaseUrl(req);
+      const voiceUrl = `${publicBase}/api/twilio/voice?sessionId=${encodeURIComponent(session.voiceSessionId)}`;
+      const statusCallbackUrl = `${publicBase}/api/twilio/status-callback?sessionId=${encodeURIComponent(session.voiceSessionId)}`;
+
+      try {
+        const callResult = await telephonyService.createOutboundCall({
+          to: toNumber,
+          voiceUrl,
+          statusCallbackUrl,
+          timeLimit: maxDurationSeconds,
+        });
+
+        const updated = await sessionStore.updateSession(session.voiceSessionId, {
+          providerCallSid: callResult.providerCallSid,
+          fromNumber: callResult.from,
+          callStatus: callResult.status || 'initiated',
+          status: 'active',
+        });
+
+        return res.status(201).json({ ...formatSessionDto(updated), idempotentReplay: false });
+      } catch (dialErr) {
+        await sessionStore.terminateSession(session.voiceSessionId, {
+          callStatus: 'failed',
+          failureReason: dialErr.message,
+          outcome: 'dial_failed',
+        });
+        await saasStore.releaseCallSlot(req.authContext.appId, req.authContext.orgId, 0);
+        return res.status(dialErr.status || 502).json({
+          code: dialErr.code || 'call_initiation_failed',
+          message: dialErr.message,
+          voiceSessionId: session.voiceSessionId,
+        });
+      }
+    } catch (err) {
+      return handleRouteError(res, err, 'Failed to initiate outbound call');
+    }
+  }
+
+  router.post(
+    '/calls',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.write'],
+      requiredScopes: ['telecore:calls.write'],
+    }),
+    (req, res) => handleCreateOutboundCall(req, res, false),
+  );
+
+  router.post(
+    '/calls/test',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.write'],
+      requiredScopes: ['telecore:calls.write'],
+    }),
+    (req, res) => handleCreateOutboundCall(req, res, true),
+  );
+
+  // --- Sessions & Transcripts ---
+  router.get(
+    '/sessions',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.read'],
+      requiredScopes: ['telecore:calls.read'],
+    }),
+    async (req, res) => {
+      try {
+        const limit = Math.min(Math.max(Number(req.query.limit || 25), 1), 100);
+        const offset = Math.max(Number(req.query.offset || 0), 0);
+        const filter = {
+          appId: req.authContext.appId,
+          orgId: req.authContext.orgId || null,
+          status: typeof req.query.status === 'string' ? req.query.status : undefined,
+          callStatus: typeof req.query.callStatus === 'string' ? req.query.callStatus : undefined,
+          direction: typeof req.query.direction === 'string' ? req.query.direction : undefined,
+          agentId: typeof req.query.agentId === 'string' ? req.query.agentId : undefined,
+        };
+        if (req.authContext.flow === 'user' && !req.authContext.isAdmin) {
+          filter.ownerUserId = req.authContext.userId;
+        }
+        const result = await sessionStore.listSessions(filter, { limit, offset });
+        res.json({
+          items: result.items.map(formatSessionDto),
+          total: result.total,
+          limit: result.limit,
+          offset: result.offset,
+        });
+      } catch (err) {
+        return handleRouteError(res, err, 'Failed to list sessions');
+      }
+    },
+  );
 
   router.post(
     '/sessions',
@@ -191,6 +874,9 @@ function createV1Router(deps = {}) {
           externalSessionId: validated.externalSessionId,
           interviewSessionId: validated.interviewSessionId,
           targetRole: validated.targetRole,
+          agentId: validated.agentId,
+          templateId: validated.templateId,
+          direction: 'browser',
           language: validated.language,
           consentGranted: validated.consentGranted,
           metadata: validated.metadata,
@@ -202,10 +888,7 @@ function createV1Router(deps = {}) {
           idempotentReplay,
         });
       } catch (err) {
-        if (err instanceof IdempotencyConflictError || err instanceof AuthPolicyError) {
-          return res.status(err.status).json({ code: err.code, message: err.message });
-        }
-        return res.status(500).json({ code: 'internal_error', message: 'Failed to create voice session' });
+        return handleRouteError(res, err, 'Failed to create voice session');
       }
     },
   );
@@ -249,10 +932,7 @@ function createV1Router(deps = {}) {
           endpointUrl: `${baseWsUrl}${separator}token=${encodeURIComponent(token)}`,
         });
       } catch (err) {
-        if (err instanceof AuthPolicyError) {
-          return res.status(err.status).json({ code: err.code, message: err.message });
-        }
-        return res.status(500).json({ code: 'internal_error', message: 'Failed to issue stream credentials' });
+        return handleRouteError(res, err, 'Failed to issue stream credentials');
       }
     },
   );
@@ -275,10 +955,7 @@ function createV1Router(deps = {}) {
         assertSessionAccess(req.authContext, session, { requestedOrgId });
         return res.json(formatSessionDto(session));
       } catch (err) {
-        if (err instanceof AuthPolicyError) {
-          return res.status(err.status).json({ code: err.code, message: err.message });
-        }
-        return res.status(500).json({ code: 'internal_error', message: 'Failed to fetch voice session' });
+        return handleRouteError(res, err, 'Failed to fetch voice session');
       }
     },
   );
@@ -300,17 +977,16 @@ function createV1Router(deps = {}) {
         const requestedOrgId = req.query.orgId ?? req.body?.orgId;
         assertSessionAccess(req.authContext, session, { requestedOrgId });
         const updated = await sessionStore.terminateSession(session.voiceSessionId);
+        if (session.direction === 'outbound' && session.status !== 'ended') {
+          await saasStore.releaseCallSlot(session.appId, session.orgId, session.durationSeconds || 0);
+        }
         return res.json(formatSessionDto(updated));
       } catch (err) {
-        if (err instanceof AuthPolicyError) {
-          return res.status(err.status).json({ code: err.code, message: err.message });
-        }
-        return res.status(500).json({ code: 'internal_error', message: 'Failed to terminate voice session' });
+        return handleRouteError(res, err, 'Failed to terminate voice session');
       }
     },
   );
 
-  // Unsupported capabilities return explicit 501 Not Implemented rather than fake success
   router.get(
     '/sessions/:sessionId/transcript',
     authService.authenticate({
@@ -324,16 +1000,19 @@ function createV1Router(deps = {}) {
         if (!session) {
           return res.status(404).json({ code: 'session_not_found', message: 'Voice session not found' });
         }
-        assertSessionAccess(req.authContext, session);
-        return res.status(501).json({
-          code: 'not_implemented',
-          message: 'Per-session structured transcript retrieval is not yet implemented in Tele-Core v1.',
+        assertSessionAccess(req.authContext, session, { requestedOrgId: req.query.orgId });
+
+        const turns = await saasStore.getTurns(session.voiceSessionId);
+        return res.json({
+          voiceSessionId: session.voiceSessionId,
+          status: session.status,
+          callStatus: session.callStatus,
+          outcome: session.outcome,
+          durationSeconds: session.durationSeconds || 0,
+          turns,
         });
       } catch (err) {
-        if (err instanceof AuthPolicyError) {
-          return res.status(err.status).json({ code: err.code, message: err.message });
-        }
-        return res.status(500).json({ code: 'internal_error', message: 'Internal server error' });
+        return handleRouteError(res, err, 'Failed to fetch session transcript');
       }
     },
   );
@@ -351,16 +1030,13 @@ function createV1Router(deps = {}) {
         if (!session) {
           return res.status(404).json({ code: 'session_not_found', message: 'Voice session not found' });
         }
-        assertSessionAccess(req.authContext, session);
+        assertSessionAccess(req.authContext, session, { requestedOrgId: req.query.orgId });
         return res.status(501).json({
-          code: 'not_implemented',
-          message: 'Per-session signed recording URLs are not yet implemented in Tele-Core v1.',
+          code: 'recording_disabled',
+          message: 'Call recordings are disabled until private encrypted storage and explicit recording consent controls are enabled.',
         });
       } catch (err) {
-        if (err instanceof AuthPolicyError) {
-          return res.status(err.status).json({ code: err.code, message: err.message });
-        }
-        return res.status(500).json({ code: 'internal_error', message: 'Internal server error' });
+        return handleRouteError(res, err, 'Failed to check recording status');
       }
     },
   );
@@ -401,10 +1077,7 @@ function createV1Router(deps = {}) {
 
         return res.status(202).json(record);
       } catch (err) {
-        if (err instanceof AuthPolicyError) {
-          return res.status(err.status).json({ code: err.code, message: err.message });
-        }
-        return res.status(500).json({ code: 'internal_error', message: 'Failed to accept message dispatch' });
+        return handleRouteError(res, err, 'Failed to accept message dispatch');
       }
     },
   );

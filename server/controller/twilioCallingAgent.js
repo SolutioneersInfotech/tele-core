@@ -1,7 +1,7 @@
 
 const createTwimlForIntent = require("./createTwimlForIntent");
 const extractIntentEntities = require("../nlu");
-const getDynamicResponse = require("../dialogueManager");
+const { resolvePublicBaseUrl } = require("../services/telephonyService");
 const VoiceResponse = require("twilio").twiml.VoiceResponse;
 
 const twilioCallingAgents = async (req, res) => {
@@ -38,11 +38,11 @@ const twilioCallingAgents = async (req, res) => {
 
       // console.log("reply", reply);
 
+      const publicBase = resolvePublicBaseUrl(req);
       const response = new VoiceResponse();
       const gather = response.gather({
         input: "speech dtmf",
-        action:
-          "https://tele-core-production.up.railway.app/api/handle-user-response",
+        action: `${publicBase}/api/handle-user-response`,
         method: "POST",
         numDigits: 1,
         timeout: 3,

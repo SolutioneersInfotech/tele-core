@@ -8,6 +8,9 @@ const { getLog } = require('./server/memory');
 const { defaultAuthService } = require('./server/auth/authService');
 const { verifyStreamToken, StreamTokenError } = require('./server/auth/streamToken');
 const { defaultSessionStore } = require('./server/sessions/sessionStore');
+const { defaultSaasStore } = require('./server/services/saasStore');
+const { defaultTtsService } = require('./server/tts/index');
+const { createConversationEngine } = require('./server/engine/conversationEngine');
 const { connectMongo } = require('./server/db/mongo');
 
 const PORT = process.env.PORT || 8080;
@@ -56,8 +59,20 @@ function rejectUpgrade(socket, statusCode, statusText, code, message) {
 function createTeleCoreServer(deps = {}) {
   const authService = deps.authService || defaultAuthService;
   const sessionStore = deps.sessionStore || defaultSessionStore;
+  const saasStore = deps.saasStore || defaultSaasStore;
+  const ttsService = deps.ttsService || defaultTtsService;
+  const conversationEngine =
+    deps.conversationEngine ||
+    createConversationEngine({ sessionStore, saasStore, ttsService, llmGenerate: deps.llmGenerate });
   const voiceEngine = deps.voiceEngine || transcribeAudioBase64;
-  const app = createApp({ authService, sessionStore });
+  const app = createApp({
+    authService,
+    sessionStore,
+    saasStore,
+    ttsService,
+    telephonyService: deps.telephonyService,
+    conversationEngine,
+  });
 
   const uploadsDir = path.join(__dirname, 'uploads');
   if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
@@ -146,6 +161,33 @@ function createTeleCoreServer(deps = {}) {
               ...result,
             }),
           );
+        } else if (data.type === 'text' && typeof data.text === 'string') {
+          const agent = session.agentId ? await saasStore.getAgent(session.agentId) : null;
+          const template = session.templateId ? await saasStore.getTemplate(session.templateId) : null;
+          const turn = await conversationEngine.processTurn({
+            session,
+            userText: data.text,
+            agent,
+            template,
+          });
+          ws.send(
+            JSON.stringify({
+              type: 'bot_response',
+              success: true,
+              intent: turn.intent,
+              entities: turn.entities,
+              reply: turn.reply,
+              action: turn.action,
+              outcome: turn.outcome,
+              audioBase64: turn.tts?.audioBuffer ? turn.tts.audioBuffer.toString('base64') : '',
+            }),
+          );
+          if (turn.action === 'hangup') {
+            await sessionStore.terminateSession(sessionId, {
+              callStatus: 'completed',
+              outcome: turn.outcome || 'completed',
+            });
+          }
         }
       } catch (err) {
         console.error('❌ WebSocket error:', err.message);

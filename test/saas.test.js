@@ -1,0 +1,318 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const twilio = require('twilio');
+
+const { createAuthService } = require('../server/auth/authService');
+const { createMemorySessionStore } = require('../server/sessions/sessionStore');
+const { createMemorySaasStore } = require('../server/services/saasStore');
+const { createMockTtsProvider } = require('../server/tts/mockProvider');
+const { createTtsService } = require('../server/tts/ttsService');
+const { createTelephonyService } = require('../server/services/telephonyService');
+const { createTeleCoreServer } = require('../index');
+
+const ISSUER = 'https://auth.solutioneers.in';
+const AUDIENCE = 'https://api.tele-core.solutioneers.internal';
+
+let keyPair;
+let jose;
+let server;
+let baseUrl;
+let sessionStore;
+let saasStore;
+const dialedCalls = [];
+
+async function signTestJwt(claims) {
+  return new jose.SignJWT({ jti: crypto.randomUUID(), ...claims })
+    .setProtectedHeader({ alg: 'RS256', typ: 'at+jwt', kid: 'saas-key-1' })
+    .setIssuedAt()
+    .setExpirationTime('5m')
+    .setIssuer(ISSUER)
+    .setAudience(AUDIENCE)
+    .sign(keyPair.privateKey);
+}
+
+test.before(async () => {
+  process.env.TELECORE_STREAM_SIGNING_SECRET = 'test-stream-signing-secret-0123456789abcdef';
+  process.env.TWILIO_ACCOUNT_SID = 'AC_test_sid';
+  process.env.TWILIO_AUTH_TOKEN = 'test-twilio-auth-token-12345';
+  process.env.TWILIO_PHONE_NUMBER = '+15005550006';
+  process.env.TWILIO_WEBHOOK_VERIFY = 'true';
+  process.env.MAX_CONCURRENT_CALLS_PER_TENANT = '2';
+
+  jose = await import('jose');
+  keyPair = await jose.generateKeyPair('RS256');
+  const publicJwk = await jose.exportJWK(keyPair.publicKey);
+  publicJwk.kid = 'saas-key-1';
+  publicJwk.use = 'sig';
+  publicJwk.alg = 'RS256';
+
+  const authService = createAuthService({
+    issuer: ISSUER,
+    audience: AUDIENCE,
+    localJwks: { keys: [publicJwk] },
+  });
+
+  sessionStore = createMemorySessionStore();
+  saasStore = createMemorySaasStore();
+  const ttsService = createTtsService({
+    providers: {
+      google: createMockTtsProvider({ name: 'google' }),
+      sarvam: createMockTtsProvider({ name: 'sarvam' }),
+    },
+    defaultProvider: 'google',
+  });
+
+  const telephonyService = createTelephonyService({
+    clientFactory: () => ({
+      calls: {
+        create: async (opts) => {
+          dialedCalls.push(opts);
+          if (opts.to === '+919999900000') {
+            throw new Error('Simulated carrier failure');
+          }
+          return { sid: `CA_${crypto.randomUUID().slice(0, 12)}`, status: 'queued' };
+        },
+      },
+    }),
+  });
+
+  const llmGenerate = async ({ userText }) => ({
+    intent: 'interested',
+    entities: {},
+    reply: `Thanks for saying "${userText}". Would Tuesday at 3 PM work for a demo?`,
+    outcome: 'qualified',
+  });
+
+  const instance = createTeleCoreServer({
+    authService,
+    sessionStore,
+    saasStore,
+    ttsService,
+    telephonyService,
+    llmGenerate,
+  });
+  server = instance.server;
+
+  await new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      baseUrl = `http://127.0.0.1:${addr.port}`;
+      resolve();
+    });
+  });
+});
+
+test.after(async () => {
+  if (server) {
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test.beforeEach(() => {
+  sessionStore.clear();
+  saasStore.clear();
+  dialedCalls.length = 0;
+});
+
+test('Tenant-scoped CRUD for agents (with versioning), contacts, and templates', async () => {
+  const userA = await signTestJwt({
+    sub: 'user_a',
+    client_id: 'tele-core-web',
+    token_use: 'access',
+    app: 'tele-core',
+    org_id: 'org_1',
+    permissions: ['telecore:calls.read', 'telecore:calls.write'],
+  });
+  const userB = await signTestJwt({
+    sub: 'user_b',
+    client_id: 'tele-core-web',
+    token_use: 'access',
+    app: 'tele-core',
+    org_id: 'org_2',
+    permissions: ['telecore:calls.read', 'telecore:calls.write'],
+  });
+
+  // Create Agent
+  const agRes = await fetch(`${baseUrl}/api/v1/agents`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${userA}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Lead Qualifier',
+      useCase: 'lead_qualification',
+      systemPrompt: 'Qualify inbound leads politely.',
+      greeting: 'Hi! Calling from Acme.',
+      language: 'en-IN',
+      ttsProvider: 'google',
+      objectives: ['Confirm budget', 'Book demo'],
+    }),
+  });
+  assert.equal(agRes.status, 201);
+  const agent = await agRes.json();
+  assert.equal(agent.version, 1);
+
+  // Update increments version
+  const upRes = await fetch(`${baseUrl}/api/v1/agents/${agent.agentId}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${userA}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ greeting: 'Hello! Calling from Acme.' }),
+  });
+  assert.equal(upRes.status, 200);
+  assert.equal((await upRes.json()).version, 2);
+
+  // Cross-tenant access rejected
+  const crossRes = await fetch(`${baseUrl}/api/v1/agents/${agent.agentId}`, {
+    headers: { Authorization: `Bearer ${userB}` },
+  });
+  assert.equal(crossRes.status, 403);
+
+  // Create Contact & Template
+  const ctRes = await fetch(`${baseUrl}/api/v1/contacts`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${userA}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Riya Sharma',
+      phone: '+919876543210',
+      consentStatus: 'granted',
+    }),
+  });
+  assert.equal(ctRes.status, 201);
+
+  const tplRes = await fetch(`${baseUrl}/api/v1/templates`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${userA}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: 'Demo Follow-up',
+      type: 'customer_followup',
+      callContext: 'Follow up on trial signup',
+      questions: ['Did you test the dashboard?'],
+      desiredOutcome: 'Schedule onboarding',
+      agentId: agent.agentId,
+    }),
+  });
+  assert.equal(tplRes.status, 201);
+});
+
+test('Outbound call lifecycle: consent/opt-out, duplicate guard, quotas, Twilio webhooks, and persistent transcript', async () => {
+  const userA = await signTestJwt({
+    sub: 'user_a',
+    client_id: 'tele-core-web',
+    token_use: 'access',
+    app: 'tele-core',
+    org_id: 'org_1',
+    permissions: ['telecore:calls.read', 'telecore:calls.write'],
+  });
+
+  const agent = await (
+    await fetch(`${baseUrl}/api/v1/agents`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userA}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Appointment Bot', useCase: 'appointment_reminder', systemPrompt: 'Remind about appointment.' }),
+    })
+  ).json();
+
+  const optedOutContact = await (
+    await fetch(`${baseUrl}/api/v1/contacts`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userA}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Opted Out', phone: '+919111111111', consentStatus: 'granted', optedOut: true }),
+    })
+  ).json();
+
+  const validContact = await (
+    await fetch(`${baseUrl}/api/v1/contacts`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userA}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Aarav', phone: '+919222222222', consentStatus: 'granted' }),
+    })
+  ).json();
+
+  // Opted-out contact blocked
+  const blockedRes = await fetch(`${baseUrl}/api/v1/calls`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${userA}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ agentId: agent.agentId, contactId: optedOutContact.contactId }),
+  });
+  assert.equal(blockedRes.status, 403);
+
+  // Initiate real test call
+  const callRes = await fetch(`${baseUrl}/api/v1/calls/test`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${userA}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ agentId: agent.agentId, contactId: validContact.contactId }),
+  });
+  assert.equal(callRes.status, 201);
+  const callSession = await callRes.json();
+  assert.equal(callSession.isTestCall, true);
+  assert.equal(callSession.callStatus, 'queued');
+  assert.equal(dialedCalls.length, 1);
+
+  // Duplicate active call to same number blocked
+  const dupRes = await fetch(`${baseUrl}/api/v1/calls`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${userA}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ agentId: agent.agentId, contactId: validContact.contactId }),
+  });
+  assert.equal(dupRes.status, 409);
+
+  // Simulate Twilio voice entry webhook
+  const voiceUrl = `${baseUrl}/api/twilio/voice?sessionId=${encodeURIComponent(callSession.voiceSessionId)}`;
+  const voiceParams = { CallSid: callSession.providerCallSid };
+  const voiceSig = twilio.getExpectedTwilioSignature(process.env.TWILIO_AUTH_TOKEN, voiceUrl, voiceParams);
+  const voiceRes = await fetch(voiceUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Twilio-Signature': voiceSig },
+    body: new URLSearchParams(voiceParams),
+  });
+  assert.equal(voiceRes.status, 200);
+  assert.ok((await voiceRes.text()).includes('<Gather'));
+
+  // Simulate user speech turn
+  const turnUrl = `${baseUrl}/api/handle-user-response?sessionId=${encodeURIComponent(callSession.voiceSessionId)}`;
+  const turnParams = { CallSid: callSession.providerCallSid, SpeechResult: 'Yes, I am interested' };
+  const turnSig = twilio.getExpectedTwilioSignature(process.env.TWILIO_AUTH_TOKEN, turnUrl, turnParams);
+  const turnRes = await fetch(turnUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Twilio-Signature': turnSig },
+    body: new URLSearchParams(turnParams),
+  });
+  assert.equal(turnRes.status, 200);
+
+  // Simulate Twilio status callback completed
+  const statusUrl = `${baseUrl}/api/twilio/status-callback?sessionId=${encodeURIComponent(callSession.voiceSessionId)}`;
+  const statusParams = { CallSid: callSession.providerCallSid, CallStatus: 'completed', CallDuration: '45' };
+  const statusSig = twilio.getExpectedTwilioSignature(process.env.TWILIO_AUTH_TOKEN, statusUrl, statusParams);
+  const statusRes = await fetch(statusUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Twilio-Signature': statusSig },
+    body: new URLSearchParams(statusParams),
+  });
+  assert.equal(statusRes.status, 200);
+
+  // Fetch persistent per-session transcript
+  const trRes = await fetch(`${baseUrl}/api/v1/sessions/${callSession.voiceSessionId}/transcript`, {
+    headers: { Authorization: `Bearer ${userA}` },
+  });
+  assert.equal(trRes.status, 200);
+  const tr = await trRes.json();
+  assert.equal(tr.turns.length, 3); // greeting + user + assistant
+  assert.equal(tr.turns[1].text, 'Yes, I am interested');
+  assert.equal(tr.durationSeconds, 45);
+
+  // Recording remains disabled (501)
+  const recRes = await fetch(`${baseUrl}/api/v1/sessions/${callSession.voiceSessionId}/recording`, {
+    headers: { Authorization: `Bearer ${userA}` },
+  });
+  assert.equal(recRes.status, 501);
+
+  // Dashboard summary reflects real data
+  const dashRes = await fetch(`${baseUrl}/api/v1/dashboard/summary`, {
+    headers: { Authorization: `Bearer ${userA}` },
+  });
+  assert.equal(dashRes.status, 200);
+  const dash = await dashRes.json();
+  assert.equal(dash.metrics.totalCalls, 1);
+  assert.equal(dash.metrics.completedCalls, 1);
+  assert.equal(dash.usage.activeCallsCount, 0);
+});

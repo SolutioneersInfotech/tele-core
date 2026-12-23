@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const synthesizeSpeech = require('../tts');
+const { resolvePublicBaseUrl } = require('../services/telephonyService');
 
 const publicAudioPath = path.join(__dirname, '../public/tts-audio');
 
@@ -9,7 +9,8 @@ if (!fs.existsSync(publicAudioPath)) {
   fs.mkdirSync(publicAudioPath, { recursive: true });
 }
 
-const createTwimlForIntent = async (sessionId, intent, entities, template) => {
+const synthesizeSpeech = require('../tts');
+const createTwimlForIntent = async (sessionId, intent, entities, template, req = null) => {
   console.log("📞 createTwimlForIntent called");
 
   const text = await require('../dialogueManager')(sessionId, intent, entities, template);
@@ -36,7 +37,8 @@ const createTwimlForIntent = async (sessionId, intent, entities, template) => {
   fs.writeFileSync(filepath, audioBuffer);
   console.log("✅ File written successfully!");
 
-  const publicUrl = `https://tele-core-production.up.railway.app/tts-audio/${filename}`;
+  const publicBase = resolvePublicBaseUrl(req);
+  const publicUrl = `${publicBase}/tts-audio/${filename}`;
 
     return publicUrl;
 

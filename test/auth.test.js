@@ -12,6 +12,8 @@ const {
   IdempotencyConflictError,
 } = require('../server/sessions/sessionStore');
 const { addMessage, getHistory, getLog, resetHistory } = require('../server/memory');
+const { createMockTtsProvider } = require('../server/tts/mockProvider');
+const { createTtsService } = require('../server/tts/ttsService');
 const { createTeleCoreServer } = require('../index');
 
 const ISSUER = 'https://auth.solutioneers.in';
@@ -109,10 +111,17 @@ test.before(async () => {
     };
   };
 
+  const ttsService = createTtsService({
+    providers: { google: createMockTtsProvider({ name: 'google' }) },
+    defaultProvider: 'google',
+  });
+
   const instance = createTeleCoreServer({
     authService,
     sessionStore,
+    ttsService,
     voiceEngine: mockVoiceEngine,
+    llmGenerate: async () => ({ intent: 'ok', entities: {}, reply: 'Mocked reply' }),
   });
   server = instance.server;
 
@@ -521,11 +530,13 @@ test('User token flow: app, permissions, ownership, null-org isolation, and lega
   });
   assert.equal(userBRead.status, 403);
 
-  // Unsupported v1 endpoints return 501 Not Implemented (after auth + ownership check)
+  // Per-session transcript is now implemented (200), recording remains disabled (501)
   const transcriptRes = await fetch(`${baseUrl}/api/v1/sessions/${org1Session.voiceSessionId}/transcript`, {
     headers: { Authorization: `Bearer ${userAOrg1}` },
   });
-  assert.equal(transcriptRes.status, 501);
+  assert.equal(transcriptRes.status, 200);
+  const transcriptBody = await transcriptRes.json();
+  assert.ok(Array.isArray(transcriptBody.turns));
 
   const recordingRes = await fetch(`${baseUrl}/api/v1/sessions/${org1Session.voiceSessionId}/recording`, {
     headers: { Authorization: `Bearer ${userAOrg1}` },
