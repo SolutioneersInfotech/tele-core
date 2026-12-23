@@ -655,11 +655,11 @@ test('WebSocket streaming invokes voice engine with isolated session context and
   assert.equal(resp2.type, 'bot_response');
   assert.ok(resp2.reply.includes('Product Manager'));
 
-  // Verify isolated conversation memory per voiceSessionId
-  assert.equal(getHistory(session1.voiceSessionId).length, 2);
-  assert.equal(getHistory(session2.voiceSessionId).length, 2);
-  assert.equal(getLog(session1.voiceSessionId)[0].content.transcription, 'audio:chunk_one');
-  assert.equal(getLog(session2.voiceSessionId)[0].content.transcription, 'audio:chunk_two');
+  // Verify isolated conversation memory per voiceSessionId (user + model + log = 3)
+  assert.equal(getHistory(session1.voiceSessionId).length, 3);
+  assert.equal(getHistory(session2.voiceSessionId).length, 3);
+  assert.equal(getLog(session1.voiceSessionId)[2].content.transcription, 'audio:chunk_one');
+  assert.equal(getLog(session2.voiceSessionId)[2].content.transcription, 'audio:chunk_two');
 
   const closedPromise = new Promise((resolve) => ws1.on('close', (code) => resolve(code)));
   await fetch(`${baseUrl}/api/v1/sessions/${session1.voiceSessionId}/terminate`, {
