@@ -1,0 +1,23 @@
+
+Convo 1
+==================
+Date: 12/23/2026, 6:23:01 PM
+
+User said:
+----------
+audio:chunk_two
+
+NLU Output:
+-----------
+{
+  "intent": "interview_answer",
+  "entities": {
+    "targetRole": "Product Manager"
+  }
+}
+
+Bot Reply:
+----------
+Reply for Product Manager (vs_3175882e-20b3-4994-adca-980ed85bbaf8)
+
+-----------------------------------------------

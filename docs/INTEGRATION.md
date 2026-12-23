@@ -60,12 +60,13 @@ Any authorized external application can integrate with Tele-Core through the ver
 - `ELEVENLABS_ENABLED=false` (disabled by default)
 - `MAX_CONCURRENT_CALLS_PER_TENANT=3`, `MAX_MONTHLY_CALLS_PER_TENANT=500`, `MAX_CALL_DURATION_SECONDS=600`, `MAX_MONTHLY_COST_USD_PER_TENANT=50`
 
-### Docker Deployment
+### Docker Deployment (Node.js 26 LTS)
 ```bash
 docker build -t tele-core:prod .
 docker run -d --name tele-core -p 8080:8080 --env-file .env.production tele-core:prod
 curl -f http://localhost:8080/api/v1/ready
 ```
+Runtime requirement: Node.js `>=24.0.0` (Node.js 26 LTS primary in Docker & CI; Node.js 24 LTS supported). Automated Dependabot updates and Trivy container vulnerability scans run via `.github/dependabot.yml` and `.github/workflows/ci.yml`.
 
 ---
 

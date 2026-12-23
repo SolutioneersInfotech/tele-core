@@ -1,0 +1,23 @@
+
+Convo 1
+==================
+Date: 12/23/2026, 5:52:54 PM
+
+User said:
+----------
+audio:chunk_one
+
+NLU Output:
+-----------
+{
+  "intent": "interview_answer",
+  "entities": {
+    "targetRole": "Staff Engineer"
+  }
+}
+
+Bot Reply:
+----------
+Reply for Staff Engineer (vs_a6dc340b-b4b7-4245-bee2-622cd6d90ce4)
+
+-----------------------------------------------

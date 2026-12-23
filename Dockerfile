@@ -1,7 +1,10 @@
-# syntax = docker/dockerfile:1
-
-ARG NODE_VERSION=22.14.0
+ARG NODE_VERSION=26.15.0
 FROM node:${NODE_VERSION}-slim AS base
+
+# Apply OS security patches
+RUN apt-get update -qq && \
+    apt-get upgrade -y --no-install-recommends && \
+    rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 ENV NODE_ENV="production"

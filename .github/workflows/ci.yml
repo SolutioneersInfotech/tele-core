@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node-version: [22, 20]
+        node-version: [26, 24]
 
     steps:
       - name: Checkout source
@@ -44,3 +44,18 @@ jobs:
 
       - name: Build Docker image
         run: docker build -t tele-core:ci .
+
+      - name: Smoke test container startup (non-root & fail-closed)
+        run: |
+          docker run --rm tele-core:ci id
+          docker run --rm -e MONGODB_URI=mongodb://localhost:27017/test -e TELECORE_STREAM_SIGNING_SECRET=0123456789abcdef0123456789abcdef tele-core:ci node -e "require('./server/app'); console.log('App boot OK on', process.version)"
+
+      - name: Run Trivy container vulnerability scan (OS + app dependencies)
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: 'tele-core:ci'
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          severity: 'CRITICAL,HIGH'
