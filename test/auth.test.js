@@ -667,7 +667,9 @@ test('WebSocket streaming invokes voice engine with isolated session context and
     headers: { Authorization: `Bearer ${hireastraToken}` },
   });
   assert.equal(await closedPromise, 1000);
+  const ws2Closed = new Promise((resolve) => ws2.once('close', resolve));
   ws2.close();
+  await ws2Closed;
 
   resetHistory(session1.voiceSessionId);
   resetHistory(session2.voiceSessionId);
