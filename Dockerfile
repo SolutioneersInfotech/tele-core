@@ -26,6 +26,9 @@ RUN mkdir -p /app/uploads /app/server/public/tts-audio && chown -R node:node /ap
 
 FROM base
 
+# Remove package managers from runtime image to minimize attack surface
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+
 COPY --from=build --chown=node:node /app /app
 
 USER node

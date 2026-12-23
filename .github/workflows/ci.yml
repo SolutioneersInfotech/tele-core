@@ -51,11 +51,10 @@ jobs:
           docker run --rm -e MONGODB_URI=mongodb://localhost:27017/test -e TELECORE_STREAM_SIGNING_SECRET=0123456789abcdef0123456789abcdef tele-core:ci node -e "require('./server/app'); console.log('App boot OK on', process.version)"
 
       - name: Run Trivy container vulnerability scan (OS + app dependencies)
-        uses: aquasecurity/trivy-action@0.30.0
-        with:
-          image-ref: 'tele-core:ci'
-          format: 'table'
-          exit-code: '1'
-          ignore-unfixed: true
-          vuln-type: 'os,library'
-          severity: 'CRITICAL,HIGH'
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image \
+            --exit-code 1 \
+            --ignore-unfixed \
+            --pkg-types os,library \
+            --severity CRITICAL,HIGH \
+            tele-core:ci
