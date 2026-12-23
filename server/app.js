@@ -6,6 +6,7 @@ const fs = require('fs');
 const sttLogic = require('./sttlogic');
 const { defaultAuthService, requireGlobalLegacyAdmin } = require('./auth/authService');
 const { getAuthConfig } = require('./auth/config');
+const { verifyMediaSignature } = require('./auth/mediaToken');
 const { createLegacyApiRouter } = require('./routes');
 const { createV1Router } = require('./routes/v1');
 const { defaultSessionStore } = require('./sessions/sessionStore');
@@ -41,12 +42,28 @@ function createApp(deps = {}) {
   app.use(express.json());
   app.use(express.urlencoded({ extended: false }));
 
-  app.use('/tts-audio', (req, res, next) => {
-    if (req.url.endsWith('.xml')) {
-      res.setHeader('Content-Type', 'application/xml');
+  const ttsAudioDir = path.join(__dirname, 'public', 'tts-audio');
+  app.get('/tts-audio/:filename', (req, res) => {
+    const { filename } = req.params;
+    const check = verifyMediaSignature(filename, req.query.exp, req.query.sig);
+    if (!check.valid) {
+      return res.status(403).json({ code: 'forbidden_media', message: 'Invalid or expired TTS media signature' });
     }
-    next();
-  }, express.static(path.join(__dirname, 'public/tts-audio')));
+    const filePath = path.join(ttsAudioDir, filename);
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ code: 'not_found', message: 'TTS audio file not found' });
+    }
+    res.setHeader('Cache-Control', 'no-store, private');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (filename.endsWith('.xml')) {
+      res.setHeader('Content-Type', 'application/xml');
+    } else if (filename.endsWith('.wav')) {
+      res.setHeader('Content-Type', 'audio/wav');
+    } else {
+      res.setHeader('Content-Type', 'audio/mpeg');
+    }
+    return res.sendFile(filePath);
+  });
 
   const uploadsDir = path.join(__dirname, 'uploads');
   if (!fs.existsSync(uploadsDir)) {

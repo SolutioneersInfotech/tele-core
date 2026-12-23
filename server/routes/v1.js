@@ -204,19 +204,34 @@ function createV1Router(deps = {}) {
   });
 
   router.get('/ready', (_req, res) => {
-    const mongoRequired = Boolean(process.env.MONGODB_URI);
-    const mongoOk = !mongoRequired || isMongoConnected();
+    const cfg = getAuthConfig();
+    const mongoRequired = Boolean(process.env.MONGODB_URI) || process.env.NODE_ENV === 'production';
+    const mongoOk = process.env.MONGODB_URI ? isMongoConnected() : !mongoRequired;
     const streamSecretOk =
       process.env.NODE_ENV !== 'production' || Boolean(process.env.TELECORE_STREAM_SIGNING_SECRET);
+    const authOk = Boolean(cfg.issuer && cfg.audience && cfg.jwksUri);
+    const providers = getProviderStatuses(ttsService);
 
-    const ready = mongoOk && streamSecretOk;
+    const ready = mongoOk && streamSecretOk && authOk;
     return res.status(ready ? 200 : 503).json({
       ready,
       checks: {
-        mongodb: mongoRequired ? (mongoOk ? 'connected' : 'disconnected') : 'in_memory_dev',
+        mongodb: process.env.MONGODB_URI
+          ? mongoOk
+            ? 'connected'
+            : 'disconnected'
+          : process.env.NODE_ENV === 'production'
+            ? 'missing_required_uri'
+            : 'in_memory_dev',
+        auth: authOk ? 'configured' : 'missing_config',
         streamSigningSecret: streamSecretOk ? 'configured' : 'missing',
       },
-      providers: getProviderStatuses(ttsService),
+      auth: {
+        issuer: cfg.issuer,
+        audience: cfg.audience,
+        jwksUri: cfg.jwksUri,
+      },
+      providers,
       timestamp: new Date().toISOString(),
     });
   });
@@ -405,7 +420,11 @@ function createV1Router(deps = {}) {
         if (body.ttsProvider === 'elevenlabs' && process.env.ELEVENLABS_ENABLED !== 'true') {
           throw new AuthPolicyError(400, 'provider_disabled', 'ElevenLabs is disabled by default');
         }
-        const updated = await saasStore.updateAgent(req.params.agentId, req.authContext, body);
+        const safePatch = {};
+        for (const key of ['name', 'useCase', 'systemPrompt', 'greeting', 'language', 'ttsProvider', 'voiceId', 'modelTier', 'objectives', 'maxTurns', 'status']) {
+          if (body[key] !== undefined) safePatch[key] = body[key];
+        }
+        const updated = await saasStore.updateAgent(req.params.agentId, req.authContext, safePatch);
         res.json(updated);
       } catch (err) {
         return handleRouteError(res, err, 'Failed to update agent');
@@ -511,7 +530,11 @@ function createV1Router(deps = {}) {
         if (body.phone !== undefined && !isValidE164(body.phone)) {
           throw new AuthPolicyError(400, 'validation_error', 'Valid E.164 phone number is required');
         }
-        const updated = await saasStore.updateContact(req.params.contactId, req.authContext, body);
+        const safePatch = {};
+        for (const key of ['name', 'phone', 'email', 'company', 'tags', 'consentStatus', 'optedOut', 'metadata']) {
+          if (body[key] !== undefined) safePatch[key] = body[key];
+        }
+        const updated = await saasStore.updateContact(req.params.contactId, req.authContext, safePatch);
         res.json(updated);
       } catch (err) {
         return handleRouteError(res, err, 'Failed to update contact');
@@ -610,7 +633,11 @@ function createV1Router(deps = {}) {
     async (req, res) => {
       try {
         const body = req.body && typeof req.body === 'object' ? req.body : {};
-        const updated = await saasStore.updateTemplate(req.params.templateId, req.authContext, body);
+        const safePatch = {};
+        for (const key of ['title', 'type', 'description', 'callContext', 'questions', 'desiredOutcome', 'agentId']) {
+          if (body[key] !== undefined) safePatch[key] = body[key];
+        }
+        const updated = await saasStore.updateTemplate(req.params.templateId, req.authContext, safePatch);
         res.json(updated);
       } catch (err) {
         return handleRouteError(res, err, 'Failed to update template');

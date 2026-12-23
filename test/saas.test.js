@@ -316,3 +316,18 @@ test('Outbound call lifecycle: consent/opt-out, duplicate guard, quotas, Twilio 
   assert.equal(dash.metrics.completedCalls, 1);
   assert.equal(dash.usage.activeCallsCount, 0);
 });
+
+test('Readiness endpoint and signed temporary TTS media security', async () => {
+  const readyRes = await fetch(`${baseUrl}/api/v1/ready`);
+  assert.equal(readyRes.status, 200);
+  const ready = await readyRes.json();
+  assert.equal(ready.ready, true);
+  assert.equal(ready.checks.auth, 'configured');
+  assert.ok(ready.providers.tts.google);
+
+  // Unsigned /tts-audio access rejected
+  const unsignedRes = await fetch(`${baseUrl}/tts-audio/sample.mp3`);
+  assert.equal(unsignedRes.status, 403);
+  const unsignedBody = await unsignedRes.json();
+  assert.equal(unsignedBody.code, 'forbidden_media');
+});

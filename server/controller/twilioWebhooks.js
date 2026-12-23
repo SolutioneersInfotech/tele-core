@@ -1,7 +1,9 @@
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const twilio = require('twilio');
 const { resolvePublicBaseUrl } = require('../services/telephonyService');
+const { signMediaPath, cleanupExpiredMedia } = require('../auth/mediaToken');
 const { createConversationEngine } = require('../engine/conversationEngine');
 const { defaultSessionStore } = require('../sessions/sessionStore');
 const { defaultSaasStore } = require('../services/saasStore');
@@ -18,9 +20,14 @@ function ensureAudioDir() {
 function appendReplyToTwiml(gatherOrTwiml, { tts, text, publicBase, sessionId }) {
   if (tts && Buffer.isBuffer(tts.audioBuffer) && tts.audioBuffer.length > 0) {
     ensureAudioDir();
-    const filename = `${sessionId}_${Date.now()}.mp3`;
+    cleanupExpiredMedia(PUBLIC_AUDIO_DIR);
+    const filename = `${sessionId}_${crypto.randomUUID()}.mp3`;
     fs.writeFileSync(path.join(PUBLIC_AUDIO_DIR, filename), tts.audioBuffer);
-    gatherOrTwiml.play({ bargeIn: true }, `${publicBase}/tts-audio/${filename}`);
+    const { exp, sig } = signMediaPath(filename, 300);
+    gatherOrTwiml.play(
+      { bargeIn: true },
+      `${publicBase}/tts-audio/${filename}?exp=${exp}&sig=${encodeURIComponent(sig)}`,
+    );
   } else {
     gatherOrTwiml.say({ language: 'en-IN' }, text);
   }

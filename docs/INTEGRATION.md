@@ -1,103 +1,77 @@
-# Tele-Core Auth & Voice API Integration Guide
+# Tele-Core Auth, Voice SaaS & Third-Party Integration Guide
 
-Tele-Core is integrated with the centralized **Solutioneers Auth Service** (`https://auth.solutioneers.in`) as a resource server (`https://api.tele-core.solutioneers.internal`).
+Tele-Core is a standalone, tenant-isolated AI voice-agent SaaS and reusable voice infrastructure secured by the centralized **Solutioneers Auth Service** (`https://auth.solutioneers.in`) as an OAuth 2.0 / OIDC resource server (`https://api.tele-core.solutioneers.internal`).
 
-Machine-readable OpenAPI 3.1 contract: [openapi.json](./openapi.json) (also served at `GET /api/v1/openapi.json`).
-
-## 1. Security Architecture
-
-- **No local identity or password system:** Tele-Core never stores passwords or issues user identity tokens.
-- **Centralized JWT verification:** All protected REST endpoints validate RS256 `at+jwt` tokens locally via `@solutioneers/auth-core` (`JwksTokenVerifier`) with cached JWKS (`https://auth.solutioneers.in/.well-known/jwks.json`).
-- **Two independent authorization flows:**
-  - **User tokens (`token_use=access`):** Validates `app` membership (`AUTH_ALLOWED_USER_APPS`, default `tele-core`), roles/permissions (`telecore:calls.read`, `telecore:calls.write`, `telecore:messages.write`), strict tenant matching (`org_id`, including `null` organization isolation), and resource ownership (`ownerUserId === sub`).
-  - **M2M service tokens (`token_use=service`):** Validates service `client_id` against the registered service client policy and enforces endpoint-specific scopes:
-    - `svc-hireastra-to-telecore` (`appId: hireastra`): `telecore:calls.read`, `telecore:calls.write`
-    - `svc-bizwapp-to-telecore` (`appId: bizwapp`): `telecore:messages.write`
-- **Durable persistence:** Sessions, idempotency records, and message dispatches are persisted in MongoDB (`voice_sessions`, `idempotency_records`, `message_dispatches`). Active WebSocket handles remain in memory per instance.
-- **Exact CORS allowlist:** Origins are matched against exact origins in `CORS_ALLOWED_ORIGINS`.
-- **Short-lived WebSocket credentials:** Browser/client WebSocket connections (`/ws`) never use M2M tokens. Callers request a short-lived (`WS_SESSION_TOKEN_TTL_SECONDS`, bounded 30–300s), HMAC-SHA256 session-bound token (`tc-stream+jwt`) from `POST /api/v1/sessions/:sessionId/credentials`.
-- **Third-party webhooks:** `POST /api/handle-user-response` validates `X-Twilio-Signature` using `TWILIO_AUTH_TOKEN`.
+- **Machine-readable OpenAPI 3.1 contract:** [openapi.json](./openapi.json) (also served at `GET /api/v1/openapi.json`)
 
 ---
 
-## 2. Canonical Voice Session & Messaging API (`/api/v1`)
+## 1. Generic Third-Party Client Onboarding (OAuth 2.0 M2M)
 
-### `GET /api/v1/health` (Public) & `GET /api/v1/openapi.json` (Public)
-Returns service/auth status and the OpenAPI 3.1 contract.
+Any authorized external application can integrate with Tele-Core through the versioned `/api/v1` contract without coupling to Tele-Core internals:
 
-### `POST /api/v1/sessions` (Idempotent)
-Creates a voice session. Requires `telecore:calls.write` and `consentGranted: true`.
+1. **Register an M2M client** in Solutioneers Auth Service targeting audience `https://api.tele-core.solutioneers.internal` with the required scopes:
+   - `telecore:calls.read` — Read sessions, transcripts, agents, contacts, templates, and dashboard summaries
+   - `telecore:calls.write` — Create/manage sessions, issue WebSocket credentials, initiate calls, and manage agents/contacts/templates
+   - `telecore:messages.write` — Dispatch outbound messaging requests (`POST /api/v1/messages`)
+2. **Register the client policy** in Tele-Core via `AUTH_SERVICE_CLIENTS_JSON`:
+   ```json
+   {
+     "svc-myapp-to-telecore": {
+       "appId": "myapp",
+       "allowedScopes": ["telecore:calls.read", "telecore:calls.write"]
+     }
+   }
+   ```
+   *(Backward-compatible built-in defaults remain active for `svc-hireastra-to-telecore` and `svc-bizwapp-to-telecore`.)*
+3. **Acquire an M2M token** server-side from `https://auth.solutioneers.in/v1/m2m/token` (`token_use=service`). Never expose M2M tokens to browsers.
+4. **Create a voice session** (`POST /api/v1/sessions` with `consentGranted: true` and `Idempotency-Key`), then **issue a short-lived WebSocket credential** (`POST /api/v1/sessions/:sessionId/credentials`) for browser streaming (`wss://<host>/ws?token=...`).
 
-**Request:**
-```json
-{
-  "externalSessionId": "int_123",
-  "interviewSessionId": "int_123",
-  "subjectUserId": "cand_456",
-  "targetRole": "Senior Backend Engineer",
-  "language": "en-IN",
-  "consentGranted": true,
-  "metadata": {
-    "interviewSessionId": "int_123",
-    "targetRole": "Senior Backend Engineer",
-    "interviewContext": "System design and Node.js concurrency"
-  }
-}
+---
+
+## 2. Production Security & Fail-Closed Guarantees
+
+- **Durable Persistence Required:** In `NODE_ENV=production`, `MONGODB_URI` is **mandatory**; Tele-Core fails closed at startup and never silently falls back to in-memory storage.
+- **No Production Mocks:** `TTS_DEFAULT_PROVIDER=mock` and `mock` fallbacks are prohibited in production.
+- **Signed Temporary TTS Media:** Outbound Twilio `<Play>` audio files in `/tts-audio/:filename` require a short-lived HMAC-SHA256 signature (`?exp=...&sig=...`), `Cache-Control: no-store, private`, and are automatically cleaned up after 15 minutes.
+- **Consent & Opt-Out Enforcement:** Outbound calls (`POST /api/v1/calls`, `POST /api/v1/calls/test`) require `consentGranted=true` (or contact `consentStatus === "granted"` with `optedOut === false`).
+- **Call Recordings Disabled:** `GET /api/v1/sessions/:sessionId/recording` returns `501 recording_disabled`.
+
+---
+
+## 3. Production Environment Variables & Deployment
+
+### Required in Production
+| Variable | Purpose |
+|---|---|
+| `NODE_ENV=production` | Enables production fail-closed checks |
+| `PORT=8080` | HTTP/WebSocket listen port |
+| `PUBLIC_BASE_URL` | Public HTTPS base URL for Twilio webhook & signed `<Play>` URLs |
+| `MONGODB_URI` | MongoDB connection string for durable sessions, idempotency, agents, contacts, templates, transcripts, and quotas |
+| `TELECORE_STREAM_SIGNING_SECRET` | Min 32-byte random secret for WebSocket stream & temporary TTS media tokens |
+| `CORS_ALLOWED_ORIGINS` | Exact comma-separated frontend origins (e.g. `https://app.telecore.solutioneers.in`) |
+| `AUTH_ISSUER`, `AUTH_JWKS_URI`, `AUTH_AUDIENCE` | Solutioneers Auth Service verification settings |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` | Telephony credentials + `X-Twilio-Signature` validation (`TWILIO_WEBHOOK_VERIFY=true`) |
+| `GOOGLE_APPLICATION_CREDENTIALS_JSON` | Default Google Cloud TTS & STT credentials |
+| `GEMINI_API_KEY` | Conversational LLM key (optional fallback if unset, required for live AI turns) |
+
+### Optional Providers & Quotas
+- `SARVAM_API_KEY`, `SARVAM_TTS_MODEL=bulbul:v4-flash`, `SARVAM_DEFAULT_SPEAKER=anushka`
+- `ELEVENLABS_ENABLED=false` (disabled by default)
+- `MAX_CONCURRENT_CALLS_PER_TENANT=3`, `MAX_MONTHLY_CALLS_PER_TENANT=500`, `MAX_CALL_DURATION_SECONDS=600`, `MAX_MONTHLY_COST_USD_PER_TENANT=50`
+
+### Docker Deployment
+```bash
+docker build -t tele-core:prod .
+docker run -d --name tele-core -p 8080:8080 --env-file .env.production tele-core:prod
+curl -f http://localhost:8080/api/v1/ready
 ```
 
-**Response (`201 Created` or `200 OK` on idempotent replay):**
-```json
-{
-  "voiceSessionId": "vs_9d7e4a2e-...",
-  "appId": "hireastra",
-  "orgId": null,
-  "subjectUserId": "cand_456",
-  "externalSessionId": "int_123",
-  "interviewSessionId": "int_123",
-  "targetRole": "Senior Backend Engineer",
-  "language": "en-IN",
-  "consentGranted": true,
-  "metadata": {
-    "interviewSessionId": "int_123",
-    "targetRole": "Senior Backend Engineer",
-    "interviewContext": "System design and Node.js concurrency"
-  },
-  "status": "created",
-  "createdAt": "2026-12-11T15:30:00.000Z",
-  "updatedAt": "2026-12-11T15:30:00.000Z",
-  "endedAt": null,
-  "idempotentReplay": false
-}
+---
+
+## 4. Gated Live Acceptance Steps
+
+Automated CI never places live calls or paid provider requests. To run the gated live acceptance check manually in a configured environment:
+```bash
+LIVE_ACCEPTANCE_ENABLED=true LIVE_TEST_TO_NUMBER=+91XXXXXXXXXX node --test test/live.acceptance.test.js
 ```
-
-### `POST /api/v1/sessions/:sessionId/credentials`
-Issues a short-lived, session-bound WebSocket streaming credential (`{ voiceSessionId, token, expiresAt, expiresIn, endpointUrl }`).
-
-### `GET /api/v1/sessions/:sessionId` & `POST /api/v1/sessions/:sessionId/terminate`
-Fetches session status or terminates the session and closes active WebSocket streams.
-
-### Unsupported Capabilities (`501 Not Implemented`)
-The following capabilities are **not** yet implemented on Tele-Core v1 and explicitly return `501 Not Implemented` rather than fake success:
-- `GET /api/v1/sessions/:sessionId/transcript` — Per-session structured transcript retrieval.
-- `GET /api/v1/sessions/:sessionId/recording` — Per-session signed recording URLs.
-- Outbound signed webhooks from Tele-Core to HireAstra (`verifyWebhookSignature`).
-
----
-
-## 3. Legacy Endpoints (`/api/*`)
-
-- `POST /api/twilio-calling-agent`, `POST /api/audio` — Protected (`telecore:calls.write`)
-- `GET /api/twilio-call-recordings`, `GET /api/play-recordings/:sid`, `GET /api/transcriptions`, `GET /uploads/*` — Protected (`telecore:calls.read` + **administrator privileges required**, since these legacy resources are not tenant/owner-isolated)
-- `POST /api/handle-user-response` — Protected via Twilio `X-Twilio-Signature` validation
-
----
-
-## 4. Vendor-Independent Speech Synthesis (`TC-F01`)
-
-- **Interface (`server/tts/types.js`) & Orchestrator (`server/tts/ttsService.js`):** Supports `synthesize()`, `synthesizeStream()`, `listVoices()`, `getCapabilities()`, and usage reporting.
-- **Default & Per-Agent Providers:**
-  - **Google Cloud TTS (`google`, default):** Supports `wavenet`, `neural2`, and `chirp3-hd` tiers (`en-IN` default). Automatically uses SSML for `wavenet`/`neural2` and plain text for `chirp3-hd`.
-  - **Sarvam AI Bulbul v4 Flash (`sarvam`, selectable per agent):** Official REST (`https://api.sarvam.ai/text-to-speech`) and WebSocket (`wss://api.sarvam.ai/text-to-speech/ws`) APIs supporting `en-IN`, `hi-IN`, `hinglish`, and configurable speaker IDs.
-  - **ElevenLabs (`elevenlabs`, optional, disabled by default):** Enabled only when `ELEVENLABS_ENABLED=true`. No startup credential requirement.
-- **Resilience & Cost Controls:** Configurable fallback chain (`TTS_FALLBACK_PROVIDERS`), timeouts, bounded retries, no retry/fallback after partial audio delivery in streaming, per-application character quotas (`TTS_APP_CHAR_LIMITS_JSON`), and tenant-safe bounded greeting/prompt caching (`server/tts/cache.js`).
-- **Manual Benchmark:** `TTS_BENCHMARK_ENABLED=true node scripts/benchmark-tts.js`

@@ -35,6 +35,10 @@ function createTtsService(options = {}) {
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean);
+
+  if (process.env.NODE_ENV === 'production' && (defaultProvider === 'mock' || fallbackOrder.includes('mock'))) {
+    throw new TtsProviderError(500, 'mock_provider_prohibited', 'Mock TTS provider is prohibited in production.');
+  }
   const timeoutMs = Number(options.timeoutMs ?? process.env.TTS_TIMEOUT_MS ?? 10000);
   const maxRetries = Math.max(0, Math.min(3, Number(options.maxRetries ?? process.env.TTS_MAX_RETRIES ?? 1)));
   const cache =

@@ -9,8 +9,10 @@ function createDefaultTtsService() {
     google: createGoogleTtsProvider(),
     sarvam: createSarvamTtsProvider(),
     elevenlabs: createElevenLabsTtsProvider(),
-    mock: createMockTtsProvider(),
   };
+  if (process.env.NODE_ENV !== 'production') {
+    providers.mock = createMockTtsProvider();
+  }
   return createTtsService({ providers });
 }
 

@@ -1,6 +1,15 @@
 /.git
 /node_modules
+/test
+/scripts
+/uploads
+/server/public/tts-audio/*.mp3
+/server/public/tts-audio/*.wav
+/server/public/tts-audio/*.xml
 .dockerignore
 .env
+.env.*
+!.env.example
 Dockerfile
 fly.toml
+.github

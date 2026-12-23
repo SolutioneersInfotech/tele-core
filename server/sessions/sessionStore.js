@@ -515,9 +515,17 @@ function createMemorySessionStore() {
   };
 }
 
-const defaultSessionStore = process.env.MONGODB_URI
-  ? createMongoSessionStore()
-  : createMemorySessionStore();
+function getDefaultSessionStore() {
+  if (process.env.MONGODB_URI) {
+    return createMongoSessionStore();
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('MONGODB_URI is required in production; in-memory session storage is prohibited.');
+  }
+  return createMemorySessionStore();
+}
+
+const defaultSessionStore = getDefaultSessionStore();
 
 module.exports = {
   IdempotencyConflictError,

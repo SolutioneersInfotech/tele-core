@@ -509,21 +509,30 @@ function createMongoSaasStore(models = {}) {
     },
 
     async appendTurn({ voiceSessionId, appId, orgId = null, role, text, intent = null, entities = {}, latencyMs = null }) {
-      const last = await Turns.findOne({ voiceSessionId }).sort({ sequence: -1 }).lean();
-      const sequence = last ? last.sequence + 1 : 1;
-      const created = await Turns.create({
-        turnId: `trn_${crypto.randomUUID()}`,
-        voiceSessionId,
-        appId,
-        orgId,
-        sequence,
-        role,
-        text,
-        intent,
-        entities,
-        latencyMs,
-      });
-      return toPlain(created);
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const last = await Turns.findOne({ voiceSessionId }).sort({ sequence: -1 }).lean();
+        const sequence = last ? last.sequence + 1 : 1;
+        try {
+          const created = await Turns.create({
+            turnId: `trn_${crypto.randomUUID()}`,
+            voiceSessionId,
+            appId,
+            orgId,
+            sequence,
+            role,
+            text,
+            intent,
+            entities,
+            latencyMs,
+          });
+          return toPlain(created);
+        } catch (err) {
+          if (err && err.code === 11000 && attempt < 2) {
+            continue;
+          }
+          throw err;
+        }
+      }
     },
     async getTurns(voiceSessionId) {
       const docs = await Turns.find({ voiceSessionId }).sort({ sequence: 1 }).lean();
@@ -627,7 +636,17 @@ function createMongoSaasStore(models = {}) {
   };
 }
 
-const defaultSaasStore = process.env.MONGODB_URI ? createMongoSaasStore() : createMemorySaasStore();
+function getDefaultSaasStore() {
+  if (process.env.MONGODB_URI) {
+    return createMongoSaasStore();
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('MONGODB_URI is required in production; in-memory SaaS storage is prohibited.');
+  }
+  return createMemorySaasStore();
+}
+
+const defaultSaasStore = getDefaultSaasStore();
 
 module.exports = {
   getQuotaConfig,
