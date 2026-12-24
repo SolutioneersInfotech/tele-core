@@ -52,7 +52,7 @@ function getAuthConfig() {
 
   const corsAllowedOrigins = (
     process.env.CORS_ALLOWED_ORIGINS ||
-    'http://localhost:3000,http://localhost:5173,http://localhost:4028'
+    'https://teleai.solutioneers.in,http://localhost:3000,http://localhost:5173,http://localhost:4028'
   )
     .split(',')
     .map((s) => s.trim())

@@ -49,7 +49,7 @@ Any authorized external application can integrate with Tele-Core through the ver
 | `PUBLIC_BASE_URL` | Public HTTPS base URL for Twilio webhook & signed `<Play>` URLs |
 | `MONGODB_URI` | MongoDB connection string for durable sessions, idempotency, agents, contacts, templates, transcripts, and quotas |
 | `TELECORE_STREAM_SIGNING_SECRET` | Min 32-byte random secret for WebSocket stream & temporary TTS media tokens |
-| `CORS_ALLOWED_ORIGINS` | Exact comma-separated frontend origins (e.g. `https://app.telecore.solutioneers.in`) |
+| `CORS_ALLOWED_ORIGINS` | Exact comma-separated frontend origins (e.g. `https://teleai.solutioneers.in`) |
 | `AUTH_ISSUER`, `AUTH_JWKS_URI`, `AUTH_AUDIENCE` | Solutioneers Auth Service verification settings |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` | Telephony credentials + `X-Twilio-Signature` validation (`TWILIO_WEBHOOK_VERIFY=true`) |
 | `GOOGLE_APPLICATION_CREDENTIALS_JSON` | Default Google Cloud TTS & STT credentials |

@@ -553,6 +553,11 @@ test('User token flow: app, permissions, ownership, null-org isolation, and lega
 });
 
 test('Exact CORS origins allow configured origin and reject substring-spoofed origin', async () => {
+  const prodAllowed = await fetch(`${baseUrl}/api/v1/health`, {
+    headers: { Origin: 'https://teleai.solutioneers.in' },
+  });
+  assert.equal(prodAllowed.headers.get('access-control-allow-origin'), 'https://teleai.solutioneers.in');
+
   const allowed = await fetch(`${baseUrl}/api/v1/health`, {
     headers: { Origin: 'http://localhost:3000' },
   });
