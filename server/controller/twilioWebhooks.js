@@ -17,7 +17,11 @@ function ensureAudioDir() {
   }
 }
 
-function appendReplyToTwiml(gatherOrTwiml, { tts, text, publicBase, sessionId }) {
+function phoneLocale(language) {
+  return language === 'hinglish' ? 'hi-IN' : language || 'en-IN';
+}
+
+function appendReplyToTwiml(gatherOrTwiml, { tts, text, publicBase, sessionId, language }) {
   if (tts && Buffer.isBuffer(tts.audioBuffer) && tts.audioBuffer.length > 0) {
     ensureAudioDir();
     cleanupExpiredMedia(PUBLIC_AUDIO_DIR);
@@ -25,11 +29,12 @@ function appendReplyToTwiml(gatherOrTwiml, { tts, text, publicBase, sessionId })
     fs.writeFileSync(path.join(PUBLIC_AUDIO_DIR, filename), tts.audioBuffer);
     const { exp, sig } = signMediaPath(filename, 300);
     gatherOrTwiml.play(
-      { bargeIn: true },
       `${publicBase}/tts-audio/${filename}?exp=${exp}&sig=${encodeURIComponent(sig)}`,
     );
   } else {
-    gatherOrTwiml.say({ language: 'en-IN' }, text);
+    const locale = phoneLocale(language);
+    const voice = ['hi-IN', 'en-IN'].includes(locale) ? 'Polly.Aditi' : undefined;
+    gatherOrTwiml.say({ language: locale, voice }, text);
   }
 }
 
@@ -74,17 +79,32 @@ function createTwilioWebhookHandlers(deps = {}) {
         callStatus: 'in-progress',
       });
 
-      const { text, tts } = await engine.startSessionGreeting({ session, agent, template });
+      const relay = process.env.TELECORE_PHONE_RELAY === 'true' && session.ownerUserId &&
+        session.providerCallSid && process.env.PUBLIC_BASE_URL?.startsWith('https://');
+      const { text, tts } = await engine.startSessionGreeting({
+        session: relay ? { ...session, remoteSpeech: true } : session, agent, template,
+      });
+      if (relay) {
+        const connect = twiml.connect();
+        connect.conversationRelay({
+          url: publicBase.replace(/^https:/, 'wss:') + '/phone-relay/' + session.voiceSessionId,
+          language: phoneLocale(session.language), welcomeGreeting: text,
+          interruptible: 'speech', reportInputDuringAgentSpeech: 'speech',
+          transcriptionProvider: 'Google', speechModel: 'long', ttsProvider: 'Google',
+        });
+        twiml.hangup();
+        return res.type('text/xml').send(twiml.toString());
+      }
       const actionUrl = `${publicBase}/api/handle-user-response?sessionId=${encodeURIComponent(session.voiceSessionId)}`;
       const gather = twiml.gather({
         input: 'speech',
-        language: session.language === 'hinglish' ? 'hi-IN' : session.language || 'en-IN',
+        language: phoneLocale(session.language),
         speechTimeout: 'auto',
         action: actionUrl,
         method: 'POST',
-        timeout: 4,
+        timeout: 5,
       });
-      appendReplyToTwiml(gather, { tts, text, publicBase, sessionId: session.voiceSessionId });
+      appendReplyToTwiml(gather, { tts, text, publicBase, language: session.language, sessionId: session.voiceSessionId });
       twiml.redirect({ method: 'POST' }, actionUrl);
 
       return res.type('text/xml').send(twiml.toString());
@@ -149,7 +169,7 @@ function createTwilioWebhookHandlers(deps = {}) {
           tts: turn.tts,
           text: turn.reply,
           publicBase,
-          sessionId: session.voiceSessionId,
+          language: session.language, sessionId: session.voiceSessionId,
         });
         twiml.hangup();
         // The signed terminal status callback owns final duration and slot release.
@@ -162,17 +182,17 @@ function createTwilioWebhookHandlers(deps = {}) {
       const actionUrl = `${publicBase}/api/handle-user-response?sessionId=${encodeURIComponent(session.voiceSessionId)}`;
       const gather = twiml.gather({
         input: 'speech',
-        language: session.language === 'hinglish' ? 'hi-IN' : session.language || 'en-IN',
+        language: phoneLocale(session.language),
         speechTimeout: 'auto',
         action: actionUrl,
         method: 'POST',
-        timeout: 4,
+        timeout: 5,
       });
       appendReplyToTwiml(gather, {
         tts: turn.tts,
         text: turn.reply,
         publicBase,
-        sessionId: session.voiceSessionId,
+        language: session.language, sessionId: session.voiceSessionId,
       });
       twiml.redirect({ method: 'POST' }, actionUrl);
 
