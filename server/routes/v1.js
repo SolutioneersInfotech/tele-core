@@ -1,3 +1,4 @@
+const { phoneProviders, callbackReady } = require('../services/phoneProviders');
 const express = require('express');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -158,6 +159,9 @@ function getProviderStatuses(ttsService) {
     },
     telephony: {
       twilioConfigured: isTwilioConfigured(),
+      supported: phoneProviders.ids(),
+      callbackConfigured: callbackReady(),
+      vaultConfigured: require('../services/phoneVault').encryptionReady() && isMongoConnected(),
     },
     llm: {
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
@@ -740,12 +744,12 @@ function createV1Router(deps = {}) {
         throw new AuthPolicyError(400, 'invalid_duration', 'Please choose a valid call duration.');
       }
       const credentials = await vault.resolve(req.authContext, body.providerRef);
-      if (!credentials && !isTwilioConfigured()) {
+      const adapter = phoneProviders.resolve(credentials?.provider);
+      if (!credentials && !adapter.configured()) {
         throw new AuthPolicyError(503, 'telephony_unconfigured', 'No Telephony Provider configured');
       }
       const publicBase = resolvePublicBaseUrl(req);
-      if (process.env.NODE_ENV === 'production' && (!(process.env.PUBLIC_BASE_URL || process.env.TWILIO_WEBHOOK_BASE_URL) ||
-          !/^https:\/\/[^/?#]+$/.test(publicBase))) {
+      if (process.env.NODE_ENV === 'production' && !callbackReady()) {
         throw new AuthPolicyError(503, 'callback_unavailable', 'An administrator must configure the public HTTPS callback address.');
       }
       const refund = () => saasStore.releaseCallSlot(req.authContext.appId, req.authContext.orgId, 0, true);
@@ -780,17 +784,14 @@ function createV1Router(deps = {}) {
         return res.status(200).json({ ...formatSessionDto(session), idempotentReplay: true });
       }
 
-      const voiceUrl = `${publicBase}/api/twilio/voice?sessionId=${encodeURIComponent(session.voiceSessionId)}`;
-      const statusCallbackUrl = `${publicBase}/api/twilio/status-callback?sessionId=${encodeURIComponent(session.voiceSessionId)}`;
-
       let callResult;
       try {
         if (credentials) await vault.bind(session.voiceSessionId, credentials, maxDurationSeconds);
-        callResult = await telephonyService.createOutboundCall({
+        callResult = await adapter.dial(telephonyService, {
           credentials,
           to: toNumber,
-          voiceUrl,
-          statusCallbackUrl,
+          publicBase,
+          id: session.voiceSessionId,
           timeLimit: maxDurationSeconds,
         });
 
@@ -804,12 +805,7 @@ function createV1Router(deps = {}) {
         return res.status(201).json({ ...formatSessionDto(updated), idempotentReplay: false });
       } catch (dialErr) {
         if (callResult) return res.status(502).json({ code: 'call_pending', message: 'Provider accepted this call. Check history before retrying.' });
-        const message = ({
-          21219: 'Verify this destination in your Twilio trial account.',
-          21215: 'Enable calling to the destination country in Twilio Voice geographic permissions.',
-          20003: 'Twilio rejected these credentials. Reconnect your provider.',
-          21212: 'Check your Twilio caller number.',
-        })[Number(dialErr.code)] || 'Call could not be confirmed. Check provider logs before retrying.';
+        const message = adapter.failureMessage(dialErr);
         await sessionStore.terminateSession(session.voiceSessionId, {
           callStatus: 'failed',
           failureReason: message,
