@@ -10,6 +10,7 @@ function createLegacyApiRouter(deps = {}) {
   const authService = deps.authService || defaultAuthService;
   const webhooks = createTwilioWebhookHandlers(deps);
   const router = express.Router();
+  const verify = (req, res, next) => verifyTwilioWebhook(req, res, next, deps.sessionStore);
 
   router.post(
     '/twilio-calling-agent',
@@ -22,9 +23,9 @@ function createLegacyApiRouter(deps = {}) {
   );
 
   // Third-party Twilio webhooks: authenticated independently via X-Twilio-Signature
-  router.post('/twilio/voice', verifyTwilioWebhook, webhooks.handleVoiceEntry);
-  router.post('/handle-user-response', verifyTwilioWebhook, webhooks.handleUserResponse);
-  router.post('/twilio/status-callback', verifyTwilioWebhook, webhooks.handleStatusCallback);
+  router.post('/twilio/voice', verify, webhooks.handleVoiceEntry);
+  router.post('/handle-user-response', verify, webhooks.handleUserResponse);
+  router.post('/twilio/status-callback', verify, webhooks.handleStatusCallback);
 
   router.get(
     '/twilio-call-recordings',

@@ -316,9 +316,10 @@ function createMemorySaasStore() {
       meter.activeCallsCount += 1;
       return { ...meter, limits: cfg };
     },
-    async releaseCallSlot(appId, orgId, durationSeconds = 0) {
+    async releaseCallSlot(appId, orgId, durationSeconds = 0, refund = false) {
       const cfg = getQuotaConfig();
       const meter = ensureMeter(appId, orgId);
+      if (refund) meter.callsCount = Math.max(0, meter.callsCount - 1);
       meter.activeCallsCount = Math.max(0, meter.activeCallsCount - 1);
       const dur = Math.max(0, Number(durationSeconds || 0));
       meter.totalDurationSeconds += dur;
@@ -574,7 +575,7 @@ function createMongoSaasStore(models = {}) {
 
       return { ...toPlain(updated), limits: cfg };
     },
-    async releaseCallSlot(appId, orgId, durationSeconds = 0) {
+    async releaseCallSlot(appId, orgId, durationSeconds = 0, refund = false) {
       const cfg = getQuotaConfig();
       const scopeKey = getMeterKey(appId, orgId);
       const dur = Math.max(0, Number(durationSeconds || 0));
@@ -584,6 +585,7 @@ function createMongoSaasStore(models = {}) {
         { scopeKey },
         {
           $inc: {
+            ...(refund ? { callsCount: -1 } : {}),
             activeCallsCount: -1,
             totalDurationSeconds: dur,
             estimatedCostUsd: costDelta,

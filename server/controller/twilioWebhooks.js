@@ -78,7 +78,7 @@ function createTwilioWebhookHandlers(deps = {}) {
       const actionUrl = `${publicBase}/api/handle-user-response?sessionId=${encodeURIComponent(session.voiceSessionId)}`;
       const gather = twiml.gather({
         input: 'speech',
-        language: session.language || 'en-IN',
+        language: session.language === 'hinglish' ? 'hi-IN' : session.language || 'en-IN',
         speechTimeout: 'auto',
         action: actionUrl,
         method: 'POST',
@@ -152,8 +152,8 @@ function createTwilioWebhookHandlers(deps = {}) {
           sessionId: session.voiceSessionId,
         });
         twiml.hangup();
-        await sessionStore.terminateSession(session.voiceSessionId, {
-          callStatus: 'completed',
+        // The signed terminal status callback owns final duration and slot release.
+        await sessionStore.updateSession(session.voiceSessionId, {
           outcome: turn.outcome || 'completed',
         });
         return res.type('text/xml').send(twiml.toString());
@@ -162,7 +162,7 @@ function createTwilioWebhookHandlers(deps = {}) {
       const actionUrl = `${publicBase}/api/handle-user-response?sessionId=${encodeURIComponent(session.voiceSessionId)}`;
       const gather = twiml.gather({
         input: 'speech',
-        language: session.language || 'en-IN',
+        language: session.language === 'hinglish' ? 'hi-IN' : session.language || 'en-IN',
         speechTimeout: 'auto',
         action: actionUrl,
         method: 'POST',
@@ -196,19 +196,19 @@ function createTwilioWebhookHandlers(deps = {}) {
       const durationSeconds = Number(req.body?.CallDuration || 0);
       const terminalStatuses = new Set(['completed', 'failed', 'busy', 'no-answer', 'canceled']);
 
+      if (session.status === 'ended') return res.json({ received: true });
       if (terminalStatuses.has(rawStatus)) {
-        const wasEnded = session.status === 'ended';
-        await sessionStore.terminateSession(session.voiceSessionId, {
+        const ended = await sessionStore.terminateSession(session.voiceSessionId, {
           callStatus: rawStatus,
           durationSeconds: Number.isFinite(durationSeconds) ? durationSeconds : 0,
           outcome: session.outcome || rawStatus,
           failureReason:
             rawStatus === 'failed' ? req.body?.ErrorMessage || 'Provider call failed' : session.failureReason,
         });
-        if (!wasEnded) {
+        if (ended?.justEnded) {
           await saasStore.releaseCallSlot(session.appId, session.orgId, durationSeconds);
         }
-      } else if (rawStatus) {
+      } else if (['queued', 'initiated', 'ringing', 'in-progress'].includes(rawStatus)) {
         await sessionStore.updateSession(session.voiceSessionId, {
           callStatus: rawStatus,
           status: rawStatus === 'in-progress' ? 'active' : session.status,
