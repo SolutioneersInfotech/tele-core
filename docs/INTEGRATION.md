@@ -46,7 +46,9 @@ Any authorized external application can integrate with Tele-Core through the ver
 |---|---|
 | `NODE_ENV=production` | Enables production fail-closed checks |
 | `PORT=8080` | HTTP/WebSocket listen port |
-| `PUBLIC_BASE_URL` | Public HTTPS base URL for Twilio webhook & signed `<Play>` URLs |
+| `PUBLIC_BASE_URL` | Public HTTPS base URL for Twilio webhook & signed `<Play>` URLs (e.g. `https://telecore.solutioneers.in`) |
+| `TELECORE_PUBLIC_WS_URL` | Public WebSocket endpoint override (e.g. `wss://telecore.solutioneers.in/ws`); derived from forwarded headers if unset |
+| `TWILIO_WEBHOOK_BASE_URL` | Explicit HTTPS base URL for `X-Twilio-Signature` validation (e.g. `https://telecore.solutioneers.in`); derived from forwarded headers if unset |
 | `MONGODB_URI` | MongoDB connection string for durable sessions, idempotency, agents, contacts, templates, transcripts, and quotas |
 | `TELECORE_STREAM_SIGNING_SECRET` | Min 32-byte random secret for WebSocket stream & temporary TTS media tokens |
 | `CORS_ALLOWED_ORIGINS` | Exact comma-separated frontend origins (e.g. `https://teleai.solutioneers.in`) |
