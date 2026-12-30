@@ -295,21 +295,18 @@ function createV1Router(deps = {}) {
           filter.ownerUserId = req.authContext.userId;
         }
 
-        const [{ items }, usage, agents, contacts, templates] = await Promise.all([
-          sessionStore.listSessions(filter, { limit: 100, offset: 0 }),
+        const [{ items }, counts, usage, agents, contacts, templates] = await Promise.all([
+          sessionStore.listSessions(filter, { limit: 10, offset: 0 }),
+          sessionStore.phoneMetrics(filter),
           saasStore.getUsageSummary(req.authContext.appId, req.authContext.orgId),
           saasStore.listAgents(req.authContext),
           saasStore.listContacts(req.authContext),
           saasStore.listTemplates(req.authContext),
         ]);
 
-        const total = items.length; // All dashboard metrics use the same latest-100 window.
-        const completedCalls = items.filter((s) => s.callStatus === 'completed').length;
-        const failedCalls = items.filter((s) => ['failed', 'busy', 'no-answer'].includes(s.callStatus)).length;
-        const activeCalls = items.filter((s) => s.status !== 'ended').length;
-        const successRate = total > 0 ? Number(((completedCalls / total) * 100).toFixed(1)) : 0;
-        const totalDuration = items.reduce((acc, s) => acc + Number(s.durationSeconds || 0), 0);
-        const avgDurationSeconds = total > 0 ? Math.round(totalDuration / total) : 0;
+        const { totalCalls: total = 0, completedCalls = 0, failedCalls = 0, activeCalls = 0, seconds = 0 } = counts;
+        const successRate = total ? Number(((completedCalls / total) * 100).toFixed(1)) : 0;
+        const avgDurationSeconds = total ? Math.round(seconds / total) : 0;
 
         res.json({
           metrics: {

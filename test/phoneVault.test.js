@@ -47,3 +47,25 @@ test('credential verification, encryption, isolation, expiry, disconnect and cal
   } finally { Date.now = now; }
   await assert.rejects(verifyNumber(input, async () => ({ ok: false })));
 });
+
+test('a saved provider uses its own signed callback, rejects mismatched account and call', async t => {
+  const { phoneVault } = require('../server/services/phoneVault');
+  const { verifyTwilioWebhook } = require('../server/auth/twilioWebhook');
+  const twilio = require('twilio');
+  t.mock.method(phoneVault, 'callback', async () => input);
+  const store = { async getSession() { return { privateProvider: true, providerCallSid: 'CA1' }; } };
+  const req = { query: { sessionId: 'vs_one' }, protocol: 'https', get: () => 'example.org',
+    originalUrl: '/api/twilio/voice?sessionId=vs_one', headers: {},
+    body: { AccountSid: input.accountSid, CallSid: 'CA1' } };
+  const invoke = async token => {
+    req.headers['x-twilio-signature'] = twilio.getExpectedTwilioSignature(token, 'https://example.org' + req.originalUrl, req.body);
+    return verifyTwilioWebhook(req, { status: code => ({ json: () => code }) }, () => 200, store);
+  };
+  assert.equal(await invoke(input.authToken), 200);
+  assert.equal(await invoke('wrong'), 403);
+  req.body.CallSid = 'CA2';
+  assert.equal(await invoke(input.authToken), 403);
+  req.body.CallSid = 'CA1';
+  req.body.AccountSid = 'AC2';
+  assert.equal(await invoke(input.authToken), 403);
+});
