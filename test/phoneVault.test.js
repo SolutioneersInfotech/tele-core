@@ -69,3 +69,14 @@ test('a saved provider uses its own signed callback, rejects mismatched account 
   req.body.AccountSid = 'AC2';
   assert.equal(await invoke(input.authToken), 403);
 });
+
+test('provider registry dispatches trusted adapters and rejects unregistered names', async () => {
+  const { registry, phoneProviders } = require('../server/services/phoneProviders');
+  assert.throws(() => phoneProviders.resolve('unknown'), { code: 'invalid_provider' });
+  const adapters = registry([{ id: 'test', dial: async () => 'ok' }], 'test');
+  assert.equal(await adapters.resolve().dial(), 'ok');
+  const result = await phoneProviders.resolve('twilio').dial({ createOutboundCall: async args => args },
+    { publicBase: 'https://example.org', id: 'vs_one', to: input.from });
+  assert.equal(result.voiceUrl, 'https://example.org/api/twilio/voice?sessionId=vs_one');
+  assert.equal(result.to, input.from);
+});

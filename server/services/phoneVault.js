@@ -1,5 +1,5 @@
 const crypto = require('node:crypto');
-const { isTwilioConfigured, isValidE164 } = require('./telephonyService');
+const { phoneProviders, verifyNumber } = require('./phoneProviders');
 
 const fail = (status, code, message) => Object.assign(new Error(message), { status, code });
 const unavailable = () => fail(503, 'vault_unavailable', 'Secure provider storage is unavailable. Ask the administrator to check encryption and database settings.');
@@ -51,35 +51,7 @@ function scope(ctx, ref) {
   return crypto.createHash('sha256').update(JSON.stringify([ctx.appId, ctx.orgId || null, ctx.userId, ref ?? null])).digest('hex');
 }
 
-function validate(body) {
-  const { accountSid, authToken, from, apiKey, apiSecret, mode } = body;
-  const matches = (v, re) => typeof v === 'string' && re.test(v);
-  if (body.provider !== 'twilio' || !['memory','tab','database'].includes(mode) ||
-      !matches(accountSid, /^AC[a-f0-9]{32}$/i) || !matches(authToken, /^[a-z0-9]{32}$/i) ||
-      !isValidE164(from) || from !== from.trim() ||
-      ((apiKey || apiSecret) && (!matches(apiKey, /^SK[a-f0-9]{32}$/i) || !matches(apiSecret, /^[a-z0-9]{32}$/i)))) {
-    throw fail(400, 'invalid_provider', 'Check your account SID, Auth Token, optional API key pair and international caller number.');
-  }
-  return { provider: 'twilio', accountSid, authToken, from, apiKey, apiSecret, mode };
-}
-
-async function verifyNumber(c, request = fetch) {
-  const url = new URL('https://api.twilio.com/2010-04-01/Accounts/' + c.accountSid + '/IncomingPhoneNumbers.json');
-  url.searchParams.set('PhoneNumber', c.from);
-  const pairs = [[c.accountSid, c.authToken]];
-  if (c.apiKey) pairs.push([c.apiKey, c.apiSecret]);
-  for (const pair of pairs) {
-    try {
-      const response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(8000),
-        headers: { Authorization: 'Basic ' + Buffer.from(pair.join(':')).toString('base64') } });
-      if (response.ok && (await response.json()).incoming_phone_numbers.some(n =>
-        n.phone_number === c.from && n.capabilities?.voice === true)) continue;
-    } catch { /* Never surface SDK or request details. */ }
-    throw fail(422, 'verification_failed', 'Could not verify Twilio. Check credentials, phone-number read access and the voice-enabled Twilio number.');
-  }
-}
-
-function createVault(getDb = collection, verify = verifyNumber) {
+function createVault(getDb = collection, verify, providers = phoneProviders) {
   async function put(id, value, ttl) {
     const expiresAt = ttl ? new Date(Date.now() + ttl) : null;
     const box = seal(id, { value, until: expiresAt?.getTime() });
@@ -96,8 +68,10 @@ function createVault(getDb = collection, verify = verifyNumber) {
     } catch { throw expired(); }
   }
   function describe(c) {
-    return c ? { configured: true, provider: c.provider, mode: c.mode, masked: '••••' + c.from.slice(-4) }
-      : { configured: isTwilioConfigured(), mode: isTwilioConfigured() ? 'server' : null };
+    if (c) return { configured: true, provider: c.provider, mode: c.mode, masked: '••••' + c.from.slice(-4) };
+    const adapter = providers.resolve();
+    const configured = adapter.configured();
+    return { configured, mode: configured ? 'server' : null, provider: configured ? adapter.id : null };
   }
   async function resolve(ctx, ref) {
     if (ctx.flow !== 'user' || !ctx.userId) {
@@ -112,12 +86,13 @@ function createVault(getDb = collection, verify = verifyNumber) {
   return {
     resolve, describe,
     async save(ctx, body) {
-      const c = validate(body);
+      const adapter = providers.resolve(body.provider);
+      const c = adapter.validate(body);
       const ref = c.mode === 'database' ? null : crypto.randomBytes(24).toString('hex');
       const id = scope(ctx, ref);
       key();
       await getDb();
-      await verify(c);
+      await (verify || adapter.verify)(c);
       const expiresAt = await put(id, c, ref ? 30 * 60000 : 0);
       return { ...describe(c), ref, expiresAt };
     },
@@ -126,9 +101,12 @@ function createVault(getDb = collection, verify = verifyNumber) {
       await (await getDb()).deleteOne({ _id: id });
     },
     async bind(id, c, seconds) {
-      await put('call:' + id, { accountSid: c.accountSid, authToken: c.authToken }, (seconds + 3600) * 1000);
+      await put('call:' + id, providers.resolve(c.provider).binding(c), (seconds + 3600) * 1000);
     },
     callback: id => read('call:' + id),
   };
 }
-module.exports = { phoneVault: createVault(), createVault, verifyNumber };
+function encryptionReady() {
+  try { key(); return true; } catch { return false; }
+}
+module.exports = { phoneVault: createVault(), createVault, verifyNumber, encryptionReady };
