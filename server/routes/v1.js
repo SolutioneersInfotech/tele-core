@@ -37,6 +37,7 @@ function formatSessionDto(session) {
     outcome: session.outcome ?? null,
     failureReason: session.failureReason ?? null,
     durationSeconds: Number(session.durationSeconds || 0),
+    maxDurationSeconds: session.maxDurationSeconds,
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
     endedAt: session.endedAt,
@@ -693,6 +694,9 @@ function createV1Router(deps = {}) {
       if (body.contactId) {
         contact = await saasStore.getContact(body.contactId, req.authContext);
         toNumber = contact.phone;
+        if (body.expectedPhone !== undefined && body.expectedPhone !== toNumber) {
+          throw new AuthPolicyError(409, 'contact_changed', 'Contact number changed. Review the number before dialing.');
+        }
         if (contact.optedOut) {
           throw new AuthPolicyError(403, 'contact_opted_out', 'Cannot call a contact who has opted out');
         }
@@ -706,8 +710,10 @@ function createV1Router(deps = {}) {
         if (body.consentGranted !== true) {
           throw new AuthPolicyError(400, 'consent_required', 'Explicit consentGranted=true is required before initiating an outbound call');
         }
-        // Check tenant opt-out list by phone number
-        const allContacts = await saasStore.listContacts(req.authContext);
+      }
+      {
+        // Recheck duplicate contacts with the same number for both dialing paths.
+        const allContacts = await saasStore.listContacts({ ...req.authContext, isAdmin: true });
         const optedOutMatch = allContacts.find((c) => c.phone === toNumber && c.optedOut);
         if (optedOutMatch) {
           throw new AuthPolicyError(403, 'contact_opted_out', 'This phone number has opted out of calls');

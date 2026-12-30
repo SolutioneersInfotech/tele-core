@@ -394,3 +394,29 @@ test('Hindi fallback, opt-out, and interruptible phone turns', async () => {
     assert.ok(saved.includes('blocked'));
   } finally { ws.close(); }
 });
+
+test('relay resolves shared resources and silence triggers a reprompt then hangup', async t => {
+  const { EventEmitter } = require('node:events');
+  const { relayConnection } = require('../server/phoneRelay');
+  const { createMemorySaasStore } = require('../server/services/saasStore');
+  const { createConversationEngine } = require('../server/engine/conversationEngine');
+  const store = createMemorySaasStore();
+  const agent = await store.createAgent({ appId: 'a', orgId: 'org', userId: 'owner' }, { name: 'Support' });
+  const session = { voiceSessionId: 'vs_test', providerCallSid: 'CA', ownerUserId: 'manager', orgId: 'org',
+    appId: 'a', direction: 'outbound', agentId: agent.agentId };
+  const sessionStore = { registerSocket() {}, unregisterSocket() {}, async updateSession() {} };
+  const engine = createConversationEngine({ saasStore: store, sessionStore });
+  const sent = [];
+  const ws = Object.assign(new EventEmitter(), { readyState: 1, send: s => sent.push(JSON.parse(s)), close() { this.emit('close'); } });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    relayConnection(ws, session, 'AC', engine, store, sessionStore);
+    ws.emit('message', JSON.stringify({ type: 'setup', accountSid: 'AC', callSid: 'CA' }), false);
+    await new Promise(resolve => setImmediate(resolve));
+    for (let i = 0; i < 2; i++) {
+      t.mock.timers.tick(46000);
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    assert.deepEqual(sent.map(m => m.type), ['text','text','end']);
+  } finally { ws.close(); }
+});

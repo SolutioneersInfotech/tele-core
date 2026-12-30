@@ -202,7 +202,7 @@ function createConversationEngine(deps = {}) {
     // 2. Exit / hang-up keywords
     if (optedOut || EXIT_KEYWORDS.some((kw) => lower.includes(kw))) {
       if (optedOut && session.contactId) {
-        const scope = { flow: 'user', appId: session.appId, orgId: session.orgId, userId: session.ownerUserId };
+        const scope = { flow: 'user', isAdmin: session.direction === 'outbound', appId: session.appId, orgId: session.orgId, userId: session.ownerUserId };
         const contact = await saasStore.getContact(session.contactId, scope);
         if (contact?.phone === session.toNumber) await saasStore.updateContact(session.contactId, scope, { optedOut: true });
       }

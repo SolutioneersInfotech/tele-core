@@ -3,19 +3,30 @@ const { WebSocketServer } = require('ws');
 const twilio = require('twilio');
 const { phoneVault } = require('./services/phoneVault');
 
-function relayConnection(ws, session, accountSid, engine, saasStore, sessionStore) {
+function relayConnection(ws, session, accountSid, engine, saasStore, sessionStore, silenceMs = 15000) {
   let ready = false;
   let stopped = false;
   let version = 0;
   let input;
   let pending = 0;
   let chain = Promise.resolve();
+  let idle;
+  function scheduleSilence(text = '') {
+    clearTimeout(idle);
+    if (stopped || ws.readyState !== 1) return;
+    const playMs = Math.min(30000, text.length * 65);
+    idle = setTimeout(() => {
+      if (pending) return scheduleSilence();
+      enqueue({ type: 'prompt', last: true, voicePrompt: '' });
+    }, silenceMs + playMs);
+  }
   const startTimer = setTimeout(() => ws.close(1008, 'Setup timeout'), 10000);
   const timer = setTimeout(() => ws.close(), (session.maxDurationSeconds || 600) * 1000);
   ws.once('close', () => {
     stopped = true;
     clearTimeout(startTimer);
     clearTimeout(timer);
+    clearTimeout(idle);
     sessionStore.unregisterSocket(session.voiceSessionId, ws);
   });
   ws.on('error', () => ws.terminate());
@@ -29,18 +40,22 @@ function relayConnection(ws, session, accountSid, engine, saasStore, sessionStor
       clearTimeout(startTimer);
       ready = true;
       sessionStore.registerSocket(session.voiceSessionId, ws);
-      const ctx = { flow: 'user', userId: session.ownerUserId, appId: session.appId, orgId: session.orgId };
+      // Only IDs already authorized and persisted on this outbound session are used.
+      // Permit shared resources within this app and org, never IDs from socket input.
+      const ctx = { flow: 'user', isAdmin: true, userId: session.ownerUserId, appId: session.appId, orgId: session.orgId };
       input = {
         session: { ...session, remoteSpeech: true },
         agent: session.agentId ? await saasStore.getAgent(session.agentId, ctx) : null,
         template: session.templateId ? await saasStore.getTemplate(session.templateId, ctx) : null,
       };
+      scheduleSilence(input.agent?.greeting);
       return;
     }
     if (msg.type !== 'prompt' || msg.last !== true || typeof msg.voicePrompt !== 'string') return;
     const result = await engine.processTurn({ ...input, userText: msg.voicePrompt.slice(0, 1500) });
     if (stopped || ws.readyState !== 1 || (turn !== version && result.action !== 'hangup')) return;
     ws.send(JSON.stringify({ type: 'text', token: result.reply, last: true, interruptible: result.action !== 'hangup' }));
+    if (result.action !== 'hangup') scheduleSilence(result.reply);
     if (result.action === 'hangup') {
       stopped = true;
       await sessionStore.updateSession(session.voiceSessionId, { outcome: result.outcome });
@@ -54,13 +69,18 @@ function relayConnection(ws, session, accountSid, engine, saasStore, sessionStor
     let msg;
     try { msg = JSON.parse(raw); } catch { return ws.close(1007, 'Invalid JSON'); }
     if (!msg || typeof msg.type !== 'string') return ws.close(1007);
-    if (msg.type === 'interrupt') { version++; return; }
+    if (msg.type === 'interrupt') { version++; scheduleSilence(); return; }
     if (msg.type === 'error') return ws.close(1011);
-    if (msg.type === 'prompt' && !msg.last) return;
+    if (msg.type === 'prompt' && !msg.last) { scheduleSilence(); return; }
+    enqueue(msg);
+  });
+
+  function enqueue(msg) {
+    if (msg.type === 'prompt') clearTimeout(idle);
     const turn = msg.type === 'prompt' ? ++version : version;
     pending++;
     chain = chain.then(() => handle(msg, turn)).catch(() => ws.close(1011)).finally(() => { pending--; });
-  });
+  }
 }
 
 function createRelayUpgrade(sessionStore, saasStore, engine) {
