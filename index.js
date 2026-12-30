@@ -80,6 +80,7 @@ function createTeleCoreServer(deps = {}) {
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
 
+  const browserWss = new WebSocketServer({ noServer: true, maxPayload: 8192 });
   server.on('upgrade', async (req, socket, head) => {
     let pathname = '';
     try {
@@ -126,7 +127,9 @@ function createTeleCoreServer(deps = {}) {
       return rejectUpgrade(socket, 403, 'Forbidden', 'session_ended', 'Voice session has ended');
     }
 
-    wss.handleUpgrade(req, socket, head, (ws) => {
+    const protocol = req.headers['sec-websocket-protocol']?.split(',')[0].trim();
+    const transport = protocol === 'telecore.browser.v1' ? browserWss : wss;
+    transport.handleUpgrade(req, socket, head, (ws) => {
       wss.emit('connection', ws, req, { session, claims });
     });
   });

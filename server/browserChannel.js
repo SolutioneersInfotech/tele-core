@@ -20,7 +20,7 @@ function createBrowserChannel({ sessionStore, saasStore, conversationEngine }) {
       clearTimeout(timer);
       sessionStore.unregisterSocket(id, ws);
       if (ws.readyState === 1) ws.close(1000, 'Test ended');
-      sessionStore.terminateSession(id, { callStatus: 'completed', outcome })
+      sessionStore.terminateSession(id, { callStatus: outcome === 'failed' ? 'failed' : 'completed', outcome })
         .catch(() => console.error('Browser session cleanup failed'))
         .finally(() => active.delete(id));
     }
@@ -47,6 +47,7 @@ function createBrowserChannel({ sessionStore, saasStore, conversationEngine }) {
     });
     async function greet() {
       input.agent = await saasStore.getAgent(session.agentId, scope);
+      if (input.agent.status === 'archived') return fail();
       if (session.templateId) input.template = await saasStore.getTemplate(session.templateId, scope);
       if (stopped) return;
       const greeting = await conversationEngine.startSessionGreeting(input);
