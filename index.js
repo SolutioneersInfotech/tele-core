@@ -131,8 +131,12 @@ function createTeleCoreServer(deps = {}) {
     });
   });
 
+  const browserChannel = require('./server/browserChannel').createBrowserChannel({
+    sessionStore, saasStore, conversationEngine,
+  });
   wss.on('connection', (ws, _req, context) => {
     const session = context.session;
+    if (ws.protocol === 'telecore.browser.v1') return browserChannel(ws, session);
     const sessionId = session.voiceSessionId;
     const sessionContext = {
       voiceSessionId: session.voiceSessionId,
@@ -162,8 +166,9 @@ function createTeleCoreServer(deps = {}) {
             }),
           );
         } else if (data.type === 'text' && typeof data.text === 'string') {
-          const agent = session.agentId ? await saasStore.getAgent(session.agentId) : null;
-          const template = session.templateId ? await saasStore.getTemplate(session.templateId) : null;
+          const scope = { flow: 'user', appId: session.appId, orgId: session.orgId, userId: session.ownerUserId };
+          const agent = session.agentId ? await saasStore.getAgent(session.agentId, scope) : null;
+          const template = session.templateId ? await saasStore.getTemplate(session.templateId, scope) : null;
           const turn = await conversationEngine.processTurn({
             session,
             userText: data.text,

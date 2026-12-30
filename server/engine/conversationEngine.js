@@ -89,6 +89,7 @@ function createConversationEngine(deps = {}) {
   const llmGenerate = deps.llmGenerate || createDefaultLlmClient();
 
   async function synthesizeForSession({ session, agent, text, cacheable = false }) {
+    if (session.browserSpeech === true) return null;
     const provider = agent?.ttsProvider || undefined;
     const languageCode = agent?.language || session.language || 'en-IN';
     try {
