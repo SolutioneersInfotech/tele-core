@@ -80,6 +80,7 @@ function createTeleCoreServer(deps = {}) {
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
 
+  const browserWss = new WebSocketServer({ noServer: true, maxPayload: 8192 });
   server.on('upgrade', async (req, socket, head) => {
     let pathname = '';
     try {
@@ -126,13 +127,19 @@ function createTeleCoreServer(deps = {}) {
       return rejectUpgrade(socket, 403, 'Forbidden', 'session_ended', 'Voice session has ended');
     }
 
-    wss.handleUpgrade(req, socket, head, (ws) => {
+    const protocol = req.headers['sec-websocket-protocol']?.split(',')[0].trim();
+    const transport = protocol === 'telecore.browser.v1' ? browserWss : wss;
+    transport.handleUpgrade(req, socket, head, (ws) => {
       wss.emit('connection', ws, req, { session, claims });
     });
   });
 
+  const browserChannel = require('./server/browserChannel').createBrowserChannel({
+    sessionStore, saasStore, conversationEngine,
+  });
   wss.on('connection', (ws, _req, context) => {
     const session = context.session;
+    if (ws.protocol === 'telecore.browser.v1') return browserChannel(ws, session);
     const sessionId = session.voiceSessionId;
     const sessionContext = {
       voiceSessionId: session.voiceSessionId,
@@ -162,8 +169,9 @@ function createTeleCoreServer(deps = {}) {
             }),
           );
         } else if (data.type === 'text' && typeof data.text === 'string') {
-          const agent = session.agentId ? await saasStore.getAgent(session.agentId) : null;
-          const template = session.templateId ? await saasStore.getTemplate(session.templateId) : null;
+          const scope = { flow: 'user', appId: session.appId, orgId: session.orgId, userId: session.ownerUserId };
+          const agent = session.agentId ? await saasStore.getAgent(session.agentId, scope) : null;
+          const template = session.templateId ? await saasStore.getTemplate(session.templateId, scope) : null;
           const turn = await conversationEngine.processTurn({
             session,
             userText: data.text,
