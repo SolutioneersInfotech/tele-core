@@ -81,6 +81,7 @@ function createTeleCoreServer(deps = {}) {
   const wss = new WebSocketServer({ noServer: true });
 
   const browserWss = new WebSocketServer({ noServer: true, maxPayload: 8192 });
+  const relayUpgrade = require('./server/phoneRelay').createRelayUpgrade(sessionStore, saasStore, conversationEngine);
   server.on('upgrade', async (req, socket, head) => {
     let pathname = '';
     try {
@@ -89,6 +90,7 @@ function createTeleCoreServer(deps = {}) {
       return rejectUpgrade(socket, 400, 'Bad Request', 'bad_request', 'Invalid WebSocket URL');
     }
 
+    if (pathname.startsWith('/phone-relay/')) return relayUpgrade(req, socket, head);
     if (pathname !== '/ws') {
       return rejectUpgrade(socket, 404, 'Not Found', 'not_found', 'WebSocket path not found');
     }

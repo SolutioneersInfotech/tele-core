@@ -160,7 +160,7 @@ function getProviderStatuses(ttsService) {
     },
     llm: {
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
-      model: process.env.GEMINI_MODEL || 'gemini-2.0-flash',
+      model: require('../engine/conversationEngine').configuredModel(),
     },
     storage: {
       mongoConfigured: Boolean(process.env.MONGODB_URI),

@@ -345,3 +345,52 @@ test('Readiness endpoint and signed temporary TTS media security', async () => {
 });
 
 require('./phoneVault.test');
+
+test('Hindi fallback, opt-out, and interruptible phone turns', async () => {
+  const { EventEmitter } = require('node:events');
+  const { relayConnection } = require('../server/phoneRelay');
+  const { createConversationEngine, configuredModel } = require('../server/engine/conversationEngine');
+  const { createTwilioWebhookHandlers } = require('../server/controller/twilioWebhooks');
+  const session = { voiceSessionId: 'vs_one', providerCallSid: 'CA1', ownerUserId: 'u',
+    contactId: 'contact', toNumber: '+15005550006', language: 'hinglish', status: 'active' };
+  const saved = [];
+  const saasStore = {
+    appendTurn: async t => saved.push(t), getTurns: async () => saved,
+    getContact: async () => ({ phone: session.toNumber }),
+    updateContact: async (_, ctx, patch) => { assert.equal(ctx.userId, 'u'); assert.equal(patch.optedOut, true); saved.push('blocked'); },
+  };
+  const sessionStore = { getSession: async () => session, registerSocket() {}, unregisterSocket() {}, async updateSession() {} };
+  const engine = createConversationEngine({ sessionStore, saasStore, llmGenerate: async () => ({ reply: 'हां', intent: 'yes' }),
+    ttsService: { synthesize: async () => { throw Error('disabled'); } } });
+  const handlers = createTwilioWebhookHandlers({ sessionStore, saasStore, conversationEngine: engine });
+  const before = { ...process.env };
+  try {
+    process.env.PUBLIC_BASE_URL = 'https://example.org';
+    process.env.GEMINI_MODEL = 'gemini-2.0-flash';
+    assert.notEqual(configuredModel(), process.env.GEMINI_MODEL);
+    for (const mode of ['false', 'true']) {
+      process.env.TELECORE_PHONE_RELAY = mode;
+      const xml = await handlers.handleVoiceEntry({ query: { sessionId: 'vs_one' } }, { type() { return this; }, send: text => text });
+      assert.match(xml, /hi-IN/);
+      assert.match(xml, mode === 'true' ? /ConversationRelay/ : /Polly.Aditi/);
+    }
+  } finally {
+    for (const k of ['PUBLIC_BASE_URL','GEMINI_MODEL','TELECORE_PHONE_RELAY']) {
+      if (before[k] === undefined) delete process.env[k]; else process.env[k] = before[k];
+    }
+  }
+  const sent = [];
+  const ws = Object.assign(new EventEmitter(), { readyState: 1, send: s => sent.push(JSON.parse(s)), close() { this.emit('close'); } });
+  relayConnection(ws, session, 'AC1', engine, saasStore, sessionStore);
+  const send = data => ws.emit('message', JSON.stringify(data), false);
+  try {
+    send({ type: 'setup', accountSid: 'AC1', callSid: 'CA1' });
+    send({ type: 'prompt', voicePrompt: 'hello', last: true });
+    send({ type: 'interrupt' });
+    send({ type: 'prompt', voicePrompt: 'कॉल मत करो', last: true });
+    await new Promise(r => setImmediate(r));
+    assert.deepEqual(sent.map(m => m.type), ['text','end']);
+    assert.equal(sent[0].interruptible, false);
+    assert.ok(saved.includes('blocked'));
+  } finally { ws.close(); }
+});

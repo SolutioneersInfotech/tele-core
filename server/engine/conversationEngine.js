@@ -11,10 +11,15 @@ const EXIT_KEYWORDS = [
   'disconnect',
   'end call',
   'stop talking',
-  'not interested',
+  'not interested', 'फोन रखिए', 'कॉल बंद', 'अलविदा', 'दिलचस्पी नहीं', 'call band karo', 'phone rakho',
 ];
 
-const BUSY_KEYWORDS = ['i am busy', 'call later', 'not free', 'abhi time nahi hai', 'busy right now'];
+const BUSY_KEYWORDS = ['i am busy', 'call later', 'not free', 'abhi time nahi hai', 'busy right now', 'बाद में', 'अभी समय नहीं', 'व्यस्त', 'baad mein'];
+
+function configuredModel() {
+  const model = process.env.GEMINI_MODEL?.trim();
+  return !model || /^gemini-2\.0-flash(?:-001)?$/.test(model) ? 'gemini-3.5-flash-lite' : model;
+}
 
 function createDefaultLlmClient() {
   let model = null;
@@ -30,7 +35,7 @@ function createDefaultLlmClient() {
     }
     if (!model) {
       const genAI = new GoogleGenerativeAI(apiKey);
-      model = genAI.getGenerativeModel({ model: process.env.GEMINI_MODEL || 'gemini-2.0-flash' });
+      model = genAI.getGenerativeModel({ model: configuredModel(), generationConfig: { responseMimeType: 'application/json' } });
     }
 
     const contents = [
@@ -42,7 +47,7 @@ function createDefaultLlmClient() {
       { role: 'user', parts: [{ text: `User said: "${userText}"` }] },
     ];
 
-    const result = await model.generateContent({ contents });
+    const result = await model.generateContent({ contents }, { timeout: 6500 });
     let output = result.response.text().trim();
     if (output.startsWith('```')) {
       output = output.replace(/```(?:json)?/g, '').trim();
@@ -75,6 +80,7 @@ function buildSystemPrompt({ agent, template, session }) {
     `Language: ${agent?.language || session?.language || 'en-IN'}`,
     `Objectives: ${objectives}`,
     'Keep responses concise (1-3 spoken sentences), natural, and ask at most one clear question per turn.',
+    'Match the caller’s language when clear. For Hinglish, mix Hindi in Devanagari with familiar English terms. Use natural spoken Indian number and date formats.',
     'Do not repeatedly re-introduce yourself.',
     'Return strictly JSON: {"intent":"...","entities":{},"reply":"...","outcome":null}',
   ]
@@ -89,7 +95,7 @@ function createConversationEngine(deps = {}) {
   const llmGenerate = deps.llmGenerate || createDefaultLlmClient();
 
   async function synthesizeForSession({ session, agent, text, cacheable = false }) {
-    if (session.browserSpeech === true) return null;
+    if (session.browserSpeech === true || session.remoteSpeech === true) return null;
     const provider = agent?.ttsProvider || undefined;
     const languageCode = agent?.language || session.language || 'en-IN';
     try {
@@ -140,6 +146,8 @@ function createConversationEngine(deps = {}) {
     const startedAt = Date.now();
     const cleaned = String(userText || '').trim();
     const lower = cleaned.toLowerCase();
+    const hindi = ['hi-IN','hinglish'].includes(agent?.language || session.language) || /[अ-ह]/u.test(cleaned);
+    const optedOut = /do not call|don['’]?t call|stop calling|remove my number|unsubscribe|फोन मत|कॉल मत|call mat kar|dobara call nahi/i.test(cleaned);
 
     // 1. Handle silence
     if (!cleaned) {
@@ -150,7 +158,7 @@ function createConversationEngine(deps = {}) {
       session.silenceCount = nextSilence;
 
       if (nextSilence >= 2) {
-        const reply = 'I did not hear a response. Thank you for your time. Goodbye!';
+        const reply = hindi ? 'आपकी आवाज़ नहीं आ रही है। धन्यवाद, नमस्ते।' : 'I did not hear a response. Thank you for your time. Goodbye!';
         await saasStore.appendTurn({
           voiceSessionId: session.voiceSessionId,
           appId: session.appId,
@@ -163,7 +171,7 @@ function createConversationEngine(deps = {}) {
         return { action: 'hangup', intent: 'silence_timeout', entities: {}, reply, outcome: 'no_response', tts };
       }
 
-      const reply = 'I did not catch that. Please speak after the beep.';
+      const reply = hindi ? 'माफ़ कीजिए, क्या आप फिर से कह सकते हैं?' : 'I did not catch that. Please speak after the beep.';
       await saasStore.appendTurn({
         voiceSessionId: session.voiceSessionId,
         appId: session.appId,
@@ -192,8 +200,13 @@ function createConversationEngine(deps = {}) {
     });
 
     // 2. Exit / hang-up keywords
-    if (EXIT_KEYWORDS.some((kw) => lower.includes(kw))) {
-      const reply = 'Alright, thank you for your time. Goodbye!';
+    if (optedOut || EXIT_KEYWORDS.some((kw) => lower.includes(kw))) {
+      if (optedOut && session.contactId) {
+        const scope = { flow: 'user', appId: session.appId, orgId: session.orgId, userId: session.ownerUserId };
+        const contact = await saasStore.getContact(session.contactId, scope);
+        if (contact?.phone === session.toNumber) await saasStore.updateContact(session.contactId, scope, { optedOut: true });
+      }
+      const reply = hindi ? 'ठीक है, धन्यवाद। नमस्ते।' : 'Alright, thank you for your time. Goodbye!';
       await saasStore.appendTurn({
         voiceSessionId: session.voiceSessionId,
         appId: session.appId,
@@ -204,12 +217,12 @@ function createConversationEngine(deps = {}) {
         latencyMs: Date.now() - startedAt,
       });
       const tts = await synthesizeForSession({ session, agent, text: reply, cacheable: true });
-      return { action: 'hangup', intent: 'hangup', entities: {}, reply, outcome: 'user_ended', tts };
+      return { action: 'hangup', intent: 'hangup', entities: {}, reply, outcome: optedOut ? 'opted_out' : 'user_ended', tts };
     }
 
     // 3. Busy / reschedule keywords
     if (BUSY_KEYWORDS.some((kw) => lower.includes(kw))) {
-      const reply = 'No problem at all. What time works best for a quick follow-up?';
+      const reply = hindi ? 'कोई बात नहीं। कब बात करना सुविधाजनक रहेगा?' : 'No problem at all. What time works best for a quick follow-up?';
       await saasStore.appendTurn({
         voiceSessionId: session.voiceSessionId,
         appId: session.appId,
@@ -228,7 +241,7 @@ function createConversationEngine(deps = {}) {
     const maxTurns = Number(agent?.maxTurns || 12);
     const userTurnCount = history.filter((t) => t.role === 'user').length;
     if (userTurnCount >= maxTurns) {
-      const reply = 'Thank you for sharing all those details. Our team will follow up with you shortly. Goodbye!';
+      const reply = hindi ? 'जानकारी के लिए धन्यवाद। नमस्ते।' : 'Thank you for sharing all those details. Our team will follow up with you shortly. Goodbye!';
       await saasStore.appendTurn({
         voiceSessionId: session.voiceSessionId,
         appId: session.appId,
@@ -255,7 +268,7 @@ function createConversationEngine(deps = {}) {
       llmResult = {
         intent: 'fallback',
         entities: {},
-        reply: 'Sorry, I did not quite catch that. Could you please repeat?',
+        reply: hindi ? 'माफ़ कीजिए, फिर से बताइए।' : 'Sorry, I did not quite catch that. Could you please repeat?',
         outcome: null,
       };
     }
@@ -290,6 +303,7 @@ function createConversationEngine(deps = {}) {
 
 module.exports = {
   createConversationEngine,
+  configuredModel,
   buildSystemPrompt,
   EXIT_KEYWORDS,
   BUSY_KEYWORDS,
