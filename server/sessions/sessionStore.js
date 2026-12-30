@@ -65,6 +65,7 @@ function normalizeSessionDoc(doc) {
     templateId: plain.templateId ?? null,
     toNumber: plain.toNumber ?? null,
     fromNumber: plain.fromNumber ?? null,
+    privateProvider: Boolean(plain.privateProvider),
     providerCallSid: plain.providerCallSid ?? null,
     isTestCall: Boolean(plain.isTestCall),
     callStatus: plain.callStatus || plain.status || 'created',
@@ -116,6 +117,7 @@ function buildSessionData(voiceSessionId, input) {
     templateId: input.templateId ?? null,
     toNumber: input.toNumber ?? null,
     fromNumber: input.fromNumber ?? null,
+    privateProvider: Boolean(input.privateProvider),
     providerCallSid: input.providerCallSid ?? null,
     isTestCall: Boolean(input.isTestCall),
     callStatus: input.callStatus || 'created',
@@ -253,7 +255,7 @@ function createMongoSessionStore(models = {}) {
     let updated = existing;
     if (existing.status !== 'ended') {
       updated = await Sessions.findOneAndUpdate(
-        { voiceSessionId },
+        { voiceSessionId, status: { $ne: 'ended' } },
         {
           $set: {
             status: 'ended',
@@ -267,7 +269,8 @@ function createMongoSessionStore(models = {}) {
     }
 
     closeSocketsForSession(activeSockets, voiceSessionId);
-    return normalizeSessionDoc(updated);
+    const result = normalizeSessionDoc(updated || await Sessions.findOne({ voiceSessionId }).lean());
+    return { ...result, justEnded: Boolean(updated && existing.status !== 'ended') };
   }
 
   function registerSocket(voiceSessionId, ws) {
@@ -443,7 +446,8 @@ function createMemorySessionStore() {
     const session = sessions.get(voiceSessionId);
     if (!session) return null;
 
-    if (session.status !== 'ended') {
+    const justEnded = session.status !== 'ended';
+    if (justEnded) {
       const now = new Date().toISOString();
       session.status = 'ended';
       session.callStatus =
@@ -454,7 +458,7 @@ function createMemorySessionStore() {
     }
 
     closeSocketsForSession(activeSockets, voiceSessionId);
-    return session;
+    return { ...session, justEnded };
   }
 
   function registerSocket(voiceSessionId, ws) {

@@ -21,6 +21,7 @@ const voiceSessionSchema = new mongoose.Schema(
     templateId: { type: String, default: null },
     toNumber: { type: String, default: null, index: true },
     fromNumber: { type: String, default: null },
+    privateProvider: { type: Boolean, default: false },
     providerCallSid: { type: String, default: null, index: true },
     isTestCall: { type: Boolean, default: false },
     callStatus: {

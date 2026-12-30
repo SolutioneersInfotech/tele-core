@@ -10,17 +10,29 @@ function resolveWebhookUrl(req, baseUrlOverride) {
   return `${proto}://${host}${req.originalUrl}`;
 }
 
-function verifyTwilioWebhook(req, res, next) {
+async function verifyTwilioWebhook(req, res, next, store) {
   const cfg = getAuthConfig();
-  if (!cfg.twilioWebhookVerify) {
-    return next();
-  }
-
-  const authToken = process.env.TWILIO_AUTH_TOKEN;
+  let authToken = process.env.TWILIO_AUTH_TOKEN;
+  const deny = () => res.status(403).json({ code: 'invalid_twilio_signature', message: 'Invalid provider callback' });
+  if (store) {
+    try {
+      const sid = req.query.sessionId;
+      const call = req.body?.CallSid;
+      if ((sid != null && typeof sid !== 'string') || (call != null && typeof call !== 'string')) return deny();
+      const session = sid ? await store.getSession(sid) : call ? await store.findByProviderCallSid(call) : null;
+      if (sid && !session) return deny();
+      if (session?.privateProvider) {
+        if (!sid || !call || (session.providerCallSid && session.providerCallSid !== call)) return deny();
+        const binding = await require('../services/phoneVault').phoneVault.callback(sid);
+        if (!binding || binding.accountSid !== req.body.AccountSid) return deny();
+        authToken = binding.authToken;
+      } else if (!cfg.twilioWebhookVerify && process.env.NODE_ENV !== 'production') return next();
+    } catch { return deny(); }
+  } else if (!cfg.twilioWebhookVerify && process.env.NODE_ENV !== 'production') return next();
   if (!authToken) {
     return res.status(403).json({
       code: 'webhook_verification_unavailable',
-      message: 'TWILIO_AUTH_TOKEN is required to verify Twilio webhook signatures',
+      message: 'Phone verification unavailable',
     });
   }
 
@@ -32,7 +44,7 @@ function verifyTwilioWebhook(req, res, next) {
     });
   }
 
-  const url = resolveWebhookUrl(req, cfg.twilioWebhookBaseUrl);
+  const url = resolveWebhookUrl(req, process.env.PUBLIC_BASE_URL || cfg.twilioWebhookBaseUrl);
   const params = req.body && typeof req.body === 'object' ? req.body : {};
 
   const valid = twilio.validateRequest(authToken, signature, url, params);

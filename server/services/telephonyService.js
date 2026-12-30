@@ -38,19 +38,21 @@ function createTelephonyService(options = {}) {
     options.clientFactory ||
     ((sid, token) => twilio(sid, token));
 
-  async function createOutboundCall({ to, voiceUrl, statusCallbackUrl, timeLimit = 600 }) {
-    const accountSid = process.env.TWILIO_ACCOUNT_SID;
-    const authToken = process.env.TWILIO_AUTH_TOKEN;
-    const from = process.env.TWILIO_PHONE_NUMBER;
+  async function createOutboundCall({ to, voiceUrl, statusCallbackUrl, credentials, timeLimit = 600 }) {
+    const accountSid = credentials?.accountSid || process.env.TWILIO_ACCOUNT_SID;
+    const authToken = credentials?.authToken || process.env.TWILIO_AUTH_TOKEN;
+    const from = credentials?.from || process.env.TWILIO_PHONE_NUMBER;
 
     if (!accountSid || !authToken || !from) {
-      const err = new Error('Twilio credentials (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER) are not configured.');
+      const err = new Error('No Telephony Provider configured');
       err.code = 'telephony_unconfigured';
       err.status = 503;
       throw err;
     }
 
-    const client = clientFactory(accountSid, authToken);
+    const client = credentials?.apiKey
+      ? twilio(credentials.apiKey, credentials.apiSecret, { accountSid })
+      : clientFactory(accountSid, authToken);
     const call = await client.calls.create({
       to,
       from,

@@ -186,6 +186,8 @@ function createV1Router(deps = {}) {
   const ttsService = deps.ttsService || defaultTtsService;
   const telephonyService = deps.telephonyService || defaultTelephonyService;
   const router = express.Router();
+  const vault = deps.phoneVault || require('../services/phoneVault').phoneVault;
+  require('./phoneSetup').mountPhoneSetup(router, authService, vault);
 
   // --- Health, Readiness, OpenAPI & Identity ---
   router.get('/health', (_req, res) => {
@@ -293,7 +295,7 @@ function createV1Router(deps = {}) {
           filter.ownerUserId = req.authContext.userId;
         }
 
-        const [{ items, total }, usage, agents, contacts, templates] = await Promise.all([
+        const [{ items }, usage, agents, contacts, templates] = await Promise.all([
           sessionStore.listSessions(filter, { limit: 100, offset: 0 }),
           saasStore.getUsageSummary(req.authContext.appId, req.authContext.orgId),
           saasStore.listAgents(req.authContext),
@@ -301,7 +303,8 @@ function createV1Router(deps = {}) {
           saasStore.listTemplates(req.authContext),
         ]);
 
-        const completedCalls = items.filter((s) => s.callStatus === 'completed' || s.status === 'ended').length;
+        const total = items.length; // All dashboard metrics use the same latest-100 window.
+        const completedCalls = items.filter((s) => s.callStatus === 'completed').length;
         const failedCalls = items.filter((s) => ['failed', 'busy', 'no-answer'].includes(s.callStatus)).length;
         const activeCalls = items.filter((s) => s.status !== 'ended').length;
         const successRate = total > 0 ? Number(((completedCalls / total) * 100).toFixed(1)) : 0;
@@ -322,7 +325,10 @@ function createV1Router(deps = {}) {
           },
           usage,
           recentCalls: items.slice(0, 10).map(formatSessionDto),
-          providers: getProviderStatuses(ttsService),
+          providers: {
+            ...getProviderStatuses(ttsService),
+            telephony: { twilioConfigured: vault.describe(await vault.resolve(req.authContext).catch(() => null)).configured },
+          },
         });
       } catch (err) {
         return handleRouteError(res, err, 'Failed to build dashboard summary');
@@ -727,6 +733,19 @@ function createV1Router(deps = {}) {
         quotaCfg.maxCallDurationSeconds,
       );
 
+      if (!Number.isInteger(maxDurationSeconds) || maxDurationSeconds < 1) {
+        throw new AuthPolicyError(400, 'invalid_duration', 'Please choose a valid call duration.');
+      }
+      const credentials = await vault.resolve(req.authContext, body.providerRef);
+      if (!credentials && !isTwilioConfigured()) {
+        throw new AuthPolicyError(503, 'telephony_unconfigured', 'No Telephony Provider configured');
+      }
+      const publicBase = resolvePublicBaseUrl(req);
+      if (process.env.NODE_ENV === 'production' && (!(process.env.PUBLIC_BASE_URL || process.env.TWILIO_WEBHOOK_BASE_URL) ||
+          !/^https:\/\/[^/?#]+$/.test(publicBase))) {
+        throw new AuthPolicyError(503, 'callback_unavailable', 'An administrator must configure the public HTTPS callback address.');
+      }
+      const refund = () => saasStore.releaseCallSlot(req.authContext.appId, req.authContext.orgId, 0, true);
       // Reserve call quota & concurrency slot
       await saasStore.checkAndReserveCallQuota(req.authContext.appId, req.authContext.orgId);
 
@@ -736,6 +755,7 @@ function createV1Router(deps = {}) {
         ownerUserId: req.authContext.userId,
         subjectUserId: contact?.contactId || req.authContext.userId,
         createdByClientId: req.authContext.clientId,
+        privateProvider: Boolean(credentials),
         direction: 'outbound',
         agentId: agent?.agentId || null,
         agentVersion: agent?.version || null,
@@ -750,19 +770,21 @@ function createV1Router(deps = {}) {
         maxDurationSeconds,
         metadata: body.metadata && typeof body.metadata === 'object' ? body.metadata : {},
         idempotencyKey,
-      });
+      }).catch(async err => { await refund(); throw err; });
 
       if (idempotentReplay) {
-        await saasStore.releaseCallSlot(req.authContext.appId, req.authContext.orgId, 0);
+        await refund();
         return res.status(200).json({ ...formatSessionDto(session), idempotentReplay: true });
       }
 
-      const publicBase = resolvePublicBaseUrl(req);
       const voiceUrl = `${publicBase}/api/twilio/voice?sessionId=${encodeURIComponent(session.voiceSessionId)}`;
       const statusCallbackUrl = `${publicBase}/api/twilio/status-callback?sessionId=${encodeURIComponent(session.voiceSessionId)}`;
 
+      let callResult;
       try {
-        const callResult = await telephonyService.createOutboundCall({
+        if (credentials) await vault.bind(session.voiceSessionId, credentials, maxDurationSeconds);
+        callResult = await telephonyService.createOutboundCall({
+          credentials,
           to: toNumber,
           voiceUrl,
           statusCallbackUrl,
@@ -778,15 +800,22 @@ function createV1Router(deps = {}) {
 
         return res.status(201).json({ ...formatSessionDto(updated), idempotentReplay: false });
       } catch (dialErr) {
+        if (callResult) return res.status(502).json({ code: 'call_pending', message: 'Provider accepted this call. Check history before retrying.' });
+        const message = ({
+          21219: 'Verify this destination in your Twilio trial account.',
+          21215: 'Enable calling to the destination country in Twilio Voice geographic permissions.',
+          20003: 'Twilio rejected these credentials. Reconnect your provider.',
+          21212: 'Check your Twilio caller number.',
+        })[Number(dialErr.code)] || 'Call could not be confirmed. Check provider logs before retrying.';
         await sessionStore.terminateSession(session.voiceSessionId, {
           callStatus: 'failed',
-          failureReason: dialErr.message,
+          failureReason: message,
           outcome: 'dial_failed',
         });
-        await saasStore.releaseCallSlot(req.authContext.appId, req.authContext.orgId, 0);
-        return res.status(dialErr.status || 502).json({
-          code: dialErr.code || 'call_initiation_failed',
-          message: dialErr.message,
+        await refund();
+        return res.status(502).json({
+          code: 'call_initiation_failed',
+          message,
           voiceSessionId: session.voiceSessionId,
         });
       }
@@ -1004,7 +1033,7 @@ function createV1Router(deps = {}) {
         const requestedOrgId = req.query.orgId ?? req.body?.orgId;
         assertSessionAccess(req.authContext, session, { requestedOrgId });
         const updated = await sessionStore.terminateSession(session.voiceSessionId);
-        if (session.direction === 'outbound' && session.status !== 'ended') {
+        if (session.direction === 'outbound' && updated?.justEnded) {
           await saasStore.releaseCallSlot(session.appId, session.orgId, session.durationSeconds || 0);
         }
         return res.json(formatSessionDto(updated));

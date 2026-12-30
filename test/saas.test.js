@@ -236,6 +236,18 @@ test('Outbound call lifecycle: consent/opt-out, duplicate guard, quotas, Twilio 
   });
   assert.equal(blockedRes.status, 403);
 
+  const savedToken = process.env.TWILIO_AUTH_TOKEN;
+  delete process.env.TWILIO_AUTH_TOKEN;
+  try {
+    const unavailable = await fetch(`${baseUrl}/api/v1/calls/test`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userA}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agentId: agent.agentId, contactId: validContact.contactId }),
+    });
+    assert.equal(unavailable.status, 503);
+    assert.equal((await unavailable.json()).message, 'No Telephony Provider configured');
+  } finally { process.env.TWILIO_AUTH_TOKEN = savedToken; }
+
   // Initiate real test call
   const callRes = await fetch(`${baseUrl}/api/v1/calls/test`, {
     method: 'POST',
@@ -331,3 +343,5 @@ test('Readiness endpoint and signed temporary TTS media security', async () => {
   const unsignedBody = await unsignedRes.json();
   assert.equal(unsignedBody.code, 'forbidden_media');
 });
+
+require('./phoneVault.test');
