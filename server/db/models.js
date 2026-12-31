@@ -846,6 +846,140 @@ const billingWebhookEventSchema = new mongoose.Schema(
   { collection: 'billing_webhook_events' },
 );
 
+// --- TC-10: CRM & Communication Integrations + Workflow Automation ---
+const integrationConnectionSchema = new mongoose.Schema(
+  {
+    connectionId: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    ownerUserId: { type: String, default: null, index: true },
+    provider: {
+      type: String,
+      enum: ['hubspot', 'zoho_crm', 'google_sheets', 'generic_rest', 'email_smtp', 'whatsapp_cloud'],
+      required: true,
+      index: true,
+    },
+    category: { type: String, enum: ['crm', 'spreadsheet', 'communication', 'rest'], default: 'crm' },
+    name: { type: String, required: true },
+    status: { type: String, enum: ['connected', 'disconnected', 'error', 'pending_oauth'], default: 'connected' },
+    encryptedCredentials: { type: String, default: null },
+    config: { type: mongoose.Schema.Types.Mixed, default: {} },
+    syncDirection: { type: String, enum: ['import', 'export', 'bidirectional'], default: 'bidirectional' },
+    sourceOfTruth: { type: String, enum: ['telecore', 'external', 'newest'], default: 'telecore' },
+    fieldMappings: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    syncCursor: { type: String, default: null },
+    lastSyncedAt: { type: Date, default: null },
+    lastHealthCheckAt: { type: Date, default: null },
+    lastError: { type: String, default: null },
+    auditLog: { type: [mongoose.Schema.Types.Mixed], default: [] },
+  },
+  { timestamps: true, collection: 'integration_connections' },
+);
+integrationConnectionSchema.index({ appId: 1, orgId: 1, provider: 1 });
+
+const integrationSyncRunSchema = new mongoose.Schema(
+  {
+    syncRunId: { type: String, required: true, unique: true, index: true },
+    connectionId: { type: String, required: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    direction: { type: String, enum: ['import', 'export', 'bidirectional'], default: 'import' },
+    entityType: { type: String, default: 'contacts' },
+    status: { type: String, enum: ['completed', 'failed', 'dry_run'], default: 'completed' },
+    dryRun: { type: Boolean, default: false },
+    importedCount: { type: Number, default: 0 },
+    exportedCount: { type: Number, default: 0 },
+    skippedCount: { type: Number, default: 0 },
+    conflictCount: { type: Number, default: 0 },
+    cursorBefore: { type: String, default: null },
+    cursorAfter: { type: String, default: null },
+    errorMessage: { type: String, default: null },
+    details: { type: mongoose.Schema.Types.Mixed, default: {} },
+    startedAt: { type: Date, default: Date.now },
+    completedAt: { type: Date, default: null },
+  },
+  { timestamps: true, collection: 'integration_sync_runs' },
+);
+integrationSyncRunSchema.index({ connectionId: 1, createdAt: -1 });
+
+const communicationTemplateSchema = new mongoose.Schema(
+  {
+    templateId: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    ownerUserId: { type: String, default: null },
+    channel: { type: String, enum: ['email', 'whatsapp'], required: true },
+    name: { type: String, required: true },
+    subject: { type: String, default: null },
+    body: { type: String, required: true },
+    externalTemplateName: { type: String, default: null },
+    language: { type: String, default: 'en' },
+    approved: { type: Boolean, default: false },
+    variables: { type: [String], default: [] },
+  },
+  { timestamps: true, collection: 'communication_templates' },
+);
+
+const workflowSchema = new mongoose.Schema(
+  {
+    workflowId: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    ownerUserId: { type: String, default: null, index: true },
+    name: { type: String, required: true },
+    description: { type: String, default: '' },
+    status: { type: String, enum: ['draft', 'published', 'paused', 'archived'], default: 'draft' },
+    version: { type: Number, default: 1 },
+    enabled: { type: Boolean, default: false },
+    trigger: { type: mongoose.Schema.Types.Mixed, required: true },
+    conditions: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    actions: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    executionBudget: {
+      maxRunsPerDay: { type: Number, default: 500 },
+      maxActionsPerRun: { type: Number, default: 10 },
+    },
+    runsToday: { type: Number, default: 0 },
+    runsDayKey: { type: String, default: null },
+  },
+  { timestamps: true, collection: 'workflows' },
+);
+workflowSchema.index({ appId: 1, orgId: 1, status: 1, enabled: 1 });
+
+const workflowExecutionSchema = new mongoose.Schema(
+  {
+    executionId: { type: String, required: true, unique: true, index: true },
+    workflowId: { type: String, required: true, index: true },
+    workflowVersion: { type: Number, default: 1 },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    ownerUserId: { type: String, default: null },
+    triggerEvent: { type: String, required: true },
+    dedupeKey: { type: String, default: null, unique: true, sparse: true },
+    triggerDepth: { type: Number, default: 0 },
+    status: {
+      type: String,
+      enum: ['pending', 'claimed', 'awaiting_approval', 'completed', 'failed', 'dead_letter', 'cancelled', 'dry_run'],
+      default: 'pending',
+      index: true,
+    },
+    dryRun: { type: Boolean, default: false },
+    payload: { type: mongoose.Schema.Types.Mixed, default: {} },
+    actionResults: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    attempts: { type: Number, default: 0 },
+    maxAttempts: { type: Number, default: 3 },
+    nextRunAt: { type: Date, default: Date.now, index: true },
+    leaseOwner: { type: String, default: null },
+    leaseExpiresAt: { type: Date, default: null },
+    lastError: { type: String, default: null },
+    approvedBy: { type: String, default: null },
+    approvedAt: { type: Date, default: null },
+    startedAt: { type: Date, default: null },
+    completedAt: { type: Date, default: null },
+  },
+  { timestamps: true, collection: 'workflow_executions' },
+);
+workflowExecutionSchema.index({ status: 1, nextRunAt: 1 });
+
 const CallRecordingModel =
   mongoose.models.CallRecording || mongoose.model('CallRecording', callRecordingSchema);
 const SubscriptionModel =
@@ -856,6 +990,16 @@ const InvoiceModel =
   mongoose.models.Invoice || mongoose.model('Invoice', invoiceSchema);
 const BillingWebhookEventModel =
   mongoose.models.BillingWebhookEvent || mongoose.model('BillingWebhookEvent', billingWebhookEventSchema);
+const IntegrationConnectionModel =
+  mongoose.models.IntegrationConnection || mongoose.model('IntegrationConnection', integrationConnectionSchema);
+const IntegrationSyncRunModel =
+  mongoose.models.IntegrationSyncRun || mongoose.model('IntegrationSyncRun', integrationSyncRunSchema);
+const CommunicationTemplateModel =
+  mongoose.models.CommunicationTemplate || mongoose.model('CommunicationTemplate', communicationTemplateSchema);
+const WorkflowModel =
+  mongoose.models.Workflow || mongoose.model('Workflow', workflowSchema);
+const WorkflowExecutionModel =
+  mongoose.models.WorkflowExecution || mongoose.model('WorkflowExecution', workflowExecutionSchema);
 
 module.exports = {
   VoiceSessionModel,
@@ -883,4 +1027,9 @@ module.exports = {
   UsageLedgerEntryModel,
   InvoiceModel,
   BillingWebhookEventModel,
+  IntegrationConnectionModel,
+  IntegrationSyncRunModel,
+  CommunicationTemplateModel,
+  WorkflowModel,
+  WorkflowExecutionModel,
 };
