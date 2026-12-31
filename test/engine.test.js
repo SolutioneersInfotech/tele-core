@@ -101,3 +101,17 @@ test('only referenced session values go to the model and never as system instruc
   assert.doesNotMatch(request.systemPrompt, /Guest/);
   assert.doesNotMatch(JSON.stringify(request), /not-for-model/);
 });
+
+test('Hinglish analysis leaves configured speech locale intact', async () => {
+  const locales = [];
+  const engine = createConversationEngine({
+    saasStore: { appendTurn: async () => {}, getTurns: async () => [], recordTtsUsage: async () => {} },
+    ttsService: { synthesize: async input => { locales.push(input.languageCode); return {}; } },
+    llmGenerate: async () => ({ reply: 'ठीक है' }),
+  });
+  for (const language of ['en-IN', 'hi-IN', 'hinglish']) {
+    const turn = await engine.processTurn({ session: {}, agent: { language }, userText: 'refund चाहिए' });
+    assert.equal(turn.entities.analysis.language, 'hinglish');
+  }
+  assert.deepEqual(locales, ['en-IN','hi-IN','hi-IN']);
+});

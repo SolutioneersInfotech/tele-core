@@ -55,7 +55,8 @@ function createConversationEngine(deps = {}) {
   async function synthesizeForSession({ session, agent, text, cacheable = false }) {
     if (session.browserSpeech === true || session.remoteSpeech === true) return null;
     const provider = agent?.ttsProvider || undefined;
-    const languageCode = agent?.language || session.language || 'en-IN';
+    const locale = agent?.language || session.language || 'en-IN';
+    const languageCode = locale === 'hinglish' ? 'hi-IN' : locale;
     try {
       const ttsResult = await ttsService.synthesize({
         text,
@@ -124,7 +125,7 @@ function createConversationEngine(deps = {}) {
         ...scope, role: 'assistant', text: reply, intent, entities, latencyMs: Date.now() - startedAt,
       });
       const tts = await synthesizeForSession({
-        session, agent: { ...agent, language }, text: reply, cacheable: !result.reply,
+        session, agent, text: reply, cacheable: !result.reply,
       });
       return { action, intent, entities, reply, outcome, tts };
     }
