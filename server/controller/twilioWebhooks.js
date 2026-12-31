@@ -42,6 +42,7 @@ function createTwilioWebhookHandlers(deps = {}) {
   const sessionStore = deps.sessionStore || defaultSessionStore;
   const saasStore = deps.saasStore || defaultSaasStore;
   const ttsService = deps.ttsService || defaultTtsService;
+  const campaignWorker = deps.campaignWorker || null;
   const engine =
     deps.conversationEngine ||
     createConversationEngine({ sessionStore, saasStore, ttsService });
@@ -235,6 +236,17 @@ function createTwilioWebhookHandlers(deps = {}) {
               const row = await require('../services/carriers').detail({...credentials,provider:'twilio'},session.providerCallSid).catch(()=>null);
               if (row?.carrierCost) await sessionStore.updateSession(session.voiceSessionId,{carrierCost:row.carrierCost});
             }
+          }
+          if (campaignWorker) {
+            const latest = await sessionStore.getSession(session.voiceSessionId);
+            await campaignWorker.handleCallTerminalOutcome({
+              voiceSessionId: session.voiceSessionId,
+              callStatus: rawStatus,
+              durationSeconds: Number.isFinite(durationSeconds) ? durationSeconds : 0,
+              outcome: latest?.outcome || ended.outcome || rawStatus,
+              failureReason: latest?.failureReason || ended.failureReason || null,
+              carrierCost: latest?.carrierCost || null,
+            }).catch(() => {});
           }
         }
       } else if (['queued', 'initiated', 'ringing', 'in-progress'].includes(rawStatus)) {

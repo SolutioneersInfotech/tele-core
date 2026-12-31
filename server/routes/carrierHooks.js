@@ -55,7 +55,18 @@ module.exports = (router,deps) => {
       }
       if (!['completed','failed','busy','no-answer','canceled'].includes(callStatus)) return res.sendStatus(409);
       const ended=await store.terminateSession(id,{callStatus,durationSeconds,outcome:s.outcome||callStatus,carrierLeg,carrierCost});
-      if (ended?.justEnded) await saas.releaseCallSlot(s.appId,s.orgId,durationSeconds);
+      if (ended?.justEnded) {
+        await saas.releaseCallSlot(s.appId,s.orgId,durationSeconds);
+        if (deps.campaignWorker) {
+          await deps.campaignWorker.handleCallTerminalOutcome({
+            voiceSessionId: id,
+            callStatus,
+            durationSeconds,
+            outcome: ended.outcome || callStatus,
+            carrierCost: ended.carrierCost || carrierCost || null,
+          }).catch(() => {});
+        }
+      }
       if (ended?.justEnded && carrierLeg) {
         const row=await detail(c,carrierLeg).catch(()=>null);
         if (row?.carrierCost) await store.updateSession(id,{carrierCost:row.carrierCost});
