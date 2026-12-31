@@ -1,6 +1,6 @@
 const { AuthPolicyError } = require('../auth/authService');
 
-const defaults = { personality: '', speakingStyle: '', variables: {}, knowledgeBase: [], llmProvider: '' };
+const defaults = { personality: '', speakingStyle: '', variables: {}, knowledgeBase: [], extractionSchema: [], llmProvider: '' };
 const fields = ['name', 'useCase', 'systemPrompt', 'greeting', 'language', 'ttsProvider',
   'voiceId', 'modelTier', 'objectives', 'maxTurns', 'status', ...Object.keys(defaults)];
 
@@ -17,6 +17,21 @@ function validate(body) {
           if (typeof source?.title !== 'string' || !source.title.trim() || source.title.length > 180 ||
               typeof source.text !== 'string' || !source.text.trim() || source.text.length > 16000) invalid(key);
           return { title: source.title.trim(), text: source.text.trim() };
+        });
+        continue;
+      case 'extractionSchema':
+        if (!Array.isArray(value) || value.length > 32) invalid(key);
+        patch[key] = value.map(field => {
+          if (typeof field?.key !== 'string' || !/^[A-Za-z][A-Za-z0-9_]{0,47}$/.test(field.key) ||
+              field.key in Object.prototype || field.key === 'prototype') invalid(key);
+          const type = ['string', 'number', 'boolean', 'date', 'enum'].includes(field.type) ? field.type : 'string';
+          return {
+            key: field.key,
+            label: typeof field.label === 'string' && field.label.trim() ? field.label.trim().slice(0, 80) : field.key,
+            type,
+            description: typeof field.description === 'string' ? field.description.trim().slice(0, 256) : '',
+            required: Boolean(field.required),
+          };
         });
         continue;
       case 'variables':
