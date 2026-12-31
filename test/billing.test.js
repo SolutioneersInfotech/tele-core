@@ -168,12 +168,21 @@ test('Draft plans, BYOK vs managed ledger idempotency, Razorpay test checkout ve
   const okVerify = await api('/api/v1/billing/checkout/verify', {
     method: 'POST',
     token,
-    body: { orderId, paymentId, signature: validSig, planId: 'starter', billingCycle: 'monthly' },
+    body: { orderId, paymentId, signature: validSig },
   });
   assert.equal(okVerify.status, 200);
   assert.equal(okVerify.json.verified, true);
   assert.equal(okVerify.json.invoice.status, 'paid');
+  assert.equal(okVerify.json.invoice.totalMinor, checkout.json.amountMinor);
   assert.equal(Number.isInteger(okVerify.json.invoice.totalMinor), true);
+
+  // Replaying verification for the same consumed checkout must be rejected (409)
+  const replayVerify = await api('/api/v1/billing/checkout/verify', {
+    method: 'POST',
+    token,
+    body: { orderId, paymentId, signature: validSig },
+  });
+  assert.equal(replayVerify.status, 409);
 
   // 4. Raw-body Razorpay webhook signature verification & duplicate event protection
   const rawPayload = JSON.stringify({ id: 'evt_rzp_1', event: 'payment.captured', payload: { payment: { entity: { id: paymentId } } } });

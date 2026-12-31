@@ -1099,6 +1099,16 @@ function createV1Router(deps = {}) {
         if (session.direction === 'outbound' && updated?.justEnded) {
           await saasStore.releaseCallSlot(session.appId, session.orgId, session.durationSeconds || 0);
         }
+        if (updated?.justEnded && deps.billingService && (updated.durationSeconds || 0) > 0) {
+          void deps.billingService.recordUsage({
+            appId: updated.appId,
+            orgId: updated.orgId,
+            idempotencyKey: `call:${updated.voiceSessionId}:minutes`,
+            metric: updated.direction === 'inbound' ? 'inbound_minutes' : 'outbound_minutes',
+            quantity: Number(((updated.durationSeconds || 0) / 60).toFixed(2)),
+            referenceId: updated.voiceSessionId,
+          }).catch(() => {});
+        }
         if (updated?.justEnded && deps.intelligenceService) {
           void deps.intelligenceService.processSessionIntelligence(updated).catch(() => {});
         }

@@ -44,6 +44,7 @@ function createTwilioWebhookHandlers(deps = {}) {
   const ttsService = deps.ttsService || defaultTtsService;
   const campaignWorker = deps.campaignWorker || null;
   const intelligenceService = deps.intelligenceService || null;
+  const billingService = deps.billingService || null;
   const onEvent = deps.onEvent || (() => {});
   const engine =
     deps.conversationEngine ||
@@ -268,6 +269,16 @@ function createTwilioWebhookHandlers(deps = {}) {
           if (intelligenceService) {
             const latestForIntel = await sessionStore.getSession(session.voiceSessionId);
             void intelligenceService.processSessionIntelligence(latestForIntel || ended).catch(() => {});
+          }
+          if (billingService && Number.isFinite(durationSeconds) && durationSeconds > 0) {
+            void billingService.recordUsage({
+              appId: session.appId,
+              orgId: session.orgId,
+              idempotencyKey: `call:${session.voiceSessionId}:minutes`,
+              metric: session.direction === 'inbound' ? 'inbound_minutes' : 'outbound_minutes',
+              quantity: Number((durationSeconds / 60).toFixed(2)),
+              referenceId: session.voiceSessionId,
+            }).catch(() => {});
           }
           const termEvent = rawStatus === 'completed' ? 'call.completed' : 'call.failed';
           onEvent(termEvent, {

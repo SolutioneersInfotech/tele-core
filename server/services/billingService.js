@@ -158,10 +158,26 @@ function createMemoryBillingStore() {
   const subs = new Map();
   const ledgerByIdem = new Map();
   const invoices = new Map();
+  const checkouts = new Map();
   const webhookEvents = new Set();
   let invoiceSeq = 1;
 
   return {
+    async saveCheckoutOrder(order) {
+      checkouts.set(order.orderId, { ...order, consumed: false });
+      return checkouts.get(order.orderId);
+    },
+    async getCheckoutOrder(orderId) {
+      return checkouts.get(orderId) || null;
+    },
+    async consumeCheckoutOrder(orderId, appId, orgId, paymentId) {
+      const o = checkouts.get(orderId);
+      if (!o || o.appId !== appId || (o.orgId || null) !== (orgId || null) || o.consumed) return null;
+      o.consumed = true;
+      o.paymentId = paymentId;
+      o.consumedAt = new Date().toISOString();
+      return { ...o };
+    },
     async getSubscription(appId, orgId) {
       return subs.get(scopeKey(appId, orgId)) || null;
     },
@@ -227,6 +243,7 @@ function createMemoryBillingStore() {
       subs.clear();
       ledgerByIdem.clear();
       invoices.clear();
+      checkouts.clear();
       webhookEvents.clear();
       invoiceSeq = 1;
     },
@@ -239,7 +256,33 @@ function createMongoBillingStore(models = {}) {
   const Invoices = models.InvoiceModel || InvoiceModel;
   const Events = models.BillingWebhookEventModel || BillingWebhookEventModel;
 
+  function checkoutCollection() {
+    const conn = require('mongoose').connection;
+    if (conn.readyState !== 1) return null;
+    return conn.db.collection('billing_checkouts');
+  }
+
   return {
+    async saveCheckoutOrder(order) {
+      const col = checkoutCollection();
+      if (col) await col.replaceOne({ _id: order.orderId }, { _id: order.orderId, ...order, consumed: false }, { upsert: true });
+      return { ...order, consumed: false };
+    },
+    async getCheckoutOrder(orderId) {
+      const col = checkoutCollection();
+      if (!col) return null;
+      return col.findOne({ _id: orderId });
+    },
+    async consumeCheckoutOrder(orderId, appId, orgId, paymentId) {
+      const col = checkoutCollection();
+      if (!col) return null;
+      const doc = await col.findOneAndUpdate(
+        { _id: orderId, appId, orgId: orgId || null, consumed: false },
+        { $set: { consumed: true, paymentId, consumedAt: new Date() } },
+        { returnDocument: 'after' },
+      );
+      return doc || null;
+    },
     async getSubscription(appId, orgId) {
       return Subs.findOne({ scopeKey: scopeKey(appId, orgId) }).lean();
     },
@@ -458,20 +501,66 @@ function createBillingService(deps = {}) {
     return { subscription: updated, plan: targetPlan, invoice };
   }
 
-  async function createTestCheckout(authContext, { planId, billingCycle = 'monthly' }) {
+  async function createTestCheckout(authContext, { planId, billingCycle = 'monthly' }, fetchImpl = fetch) {
     const plan = getPlanById(planId);
     if (!plan) throw new AuthPolicyError(400, 'invalid_plan', `Unknown planId: ${planId}`);
+    if (!['monthly', 'annual'].includes(billingCycle)) throw new AuthPolicyError(400, 'invalid_cycle', 'billingCycle must be monthly or annual');
     const keyId = process.env.RAZORPAY_KEY_ID || '';
+    const keySecret = process.env.RAZORPAY_KEY_SECRET || '';
     if (keyId && !keyId.startsWith('rzp_test_')) {
       throw new AuthPolicyError(403, 'live_billing_disabled', 'Live Razorpay keys are blocked; only test mode (rzp_test_*) is permitted.');
     }
-    const amountMinor = billingCycle === 'annual' ? plan.annualMinor : plan.monthlyMinor;
-    const orderId = `order_test_${crypto.randomBytes(8).toString('hex')}`;
-    return {
-      mode: keyId ? 'razorpay_test' : 'mock',
-      keyId: keyId || 'rzp_test_mock_key',
+    const { subscription } = await getOrInitSubscription(authContext);
+    const subtotalMinor = billingCycle === 'annual' ? plan.annualMinor : plan.monthlyMinor;
+    const totals = calculateInvoiceTotals({
+      subtotalMinor,
+      taxRatePct: subscription.billingDetails?.taxRatePct ?? 18,
+    });
+
+    let mode = 'mock';
+    let orderId = `order_mock_${crypto.randomBytes(8).toString('hex')}`;
+    if (keyId && keySecret && process.env.NODE_ENV !== 'test') {
+      const res = await fetchImpl('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        signal: AbortSignal.timeout(10000),
+        headers: {
+          Authorization: 'Basic ' + Buffer.from(`${keyId}:${keySecret}`).toString('base64'),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          amount: totals.totalMinor,
+          currency: plan.currency,
+          receipt: `rcpt_${crypto.randomBytes(6).toString('hex')}`,
+          notes: { appId: authContext.appId, orgId: authContext.orgId || 'personal', planId: plan.planId, billingCycle },
+        }),
+      });
+      if (!res.ok) {
+        throw new AuthPolicyError(502, 'razorpay_order_failed', `Razorpay test order creation failed (${res.status})`);
+      }
+      const created = await res.json();
+      orderId = created.id;
+      mode = 'razorpay_test';
+    }
+
+    await store.saveCheckoutOrder({
       orderId,
-      amountMinor,
+      appId: authContext.appId,
+      orgId: authContext.orgId || null,
+      planId: plan.planId,
+      billingCycle,
+      currency: plan.currency,
+      ...totals,
+      mode,
+      createdAt: new Date().toISOString(),
+    });
+
+    return {
+      mode,
+      keyId: mode === 'razorpay_test' ? keyId : 'rzp_test_mock_key',
+      orderId,
+      subtotalMinor: totals.subtotalMinor,
+      taxMinor: totals.taxMinor,
+      amountMinor: totals.totalMinor,
       currency: plan.currency,
       planId: plan.planId,
       billingCycle,
@@ -479,13 +568,24 @@ function createBillingService(deps = {}) {
     };
   }
 
-  async function verifyTestPayment(authContext, { orderId, paymentId, signature, planId, billingCycle = 'monthly' }) {
+  async function verifyTestPayment(authContext, { orderId, paymentId, signature }) {
+    if (!orderId || !paymentId || !signature) {
+      throw new AuthPolicyError(400, 'invalid_payment_payload', 'orderId, paymentId, and signature are required');
+    }
     const secret = process.env.RAZORPAY_KEY_SECRET || 'mock_test_secret';
     const valid = verifyRazorpaySignature(`${orderId}|${paymentId}`, signature, secret);
     if (!valid) {
       throw new AuthPolicyError(400, 'invalid_payment_signature', 'Razorpay payment signature verification failed');
     }
-    const changed = await changePlan(authContext, { planId, billingCycle });
+    // Bind verification strictly to the persisted checkout for this tenant and consume it idempotently
+    const checkout = await store.consumeCheckoutOrder(orderId, authContext.appId, authContext.orgId, paymentId);
+    if (!checkout) {
+      throw new AuthPolicyError(409, 'checkout_not_found_or_consumed', 'Checkout order was not found for this tenant or has already been consumed.');
+    }
+    const changed = await changePlan(authContext, {
+      planId: checkout.planId,
+      billingCycle: checkout.billingCycle,
+    });
     if (changed.invoice) {
       changed.invoice = await store.updateInvoice(changed.invoice.invoiceId, {
         status: 'paid',
