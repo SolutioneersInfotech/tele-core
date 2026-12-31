@@ -282,7 +282,7 @@ ${reply}
     });
   });
 
-  return { app, server, wss, sessionStore, authService, campaignWorker: app.campaignWorker, webhookService: app.webhookService, recordingService: app.recordingService, workflowService: app.workflowService };
+  return { app, server, wss, sessionStore, authService, campaignWorker: app.campaignWorker, webhookService: app.webhookService, recordingService: app.recordingService, workflowService: app.workflowService, observabilityService: app.observabilityService };
 }
 
 if (require.main === module) {
@@ -291,19 +291,49 @@ if (require.main === module) {
       if (connected) {
         console.log('🗄️ MongoDB connected for durable session & idempotency storage');
       }
-      const { server, campaignWorker, webhookService, recordingService, workflowService } = createTeleCoreServer();
+      const { server, wss, campaignWorker, webhookService, recordingService, workflowService, observabilityService } = createTeleCoreServer();
+      let wfHandle = null;
       if (process.env.CAMPAIGN_WORKER_ENABLED !== 'false') {
         campaignWorker.start();
+        observabilityService.heartbeat('campaign_worker', { state: 'started' });
       }
       if (process.env.WEBHOOK_WORKER_ENABLED !== 'false') {
         webhookService.start();
+        observabilityService.heartbeat('webhook_worker', { state: 'started' });
       }
       if (process.env.RECORDING_RETENTION_WORKER_ENABLED !== 'false') {
         recordingService.startRetentionWorker();
+        observabilityService.heartbeat('recording_retention_worker', { state: 'started' });
       }
       if (process.env.WORKFLOW_WORKER_ENABLED !== 'false' && workflowService) {
-        workflowService.startWorker();
+        wfHandle = workflowService.startWorker();
+        observabilityService.heartbeat('workflow_worker', { state: 'started' });
       }
+
+      // Graceful shutdown handler (TC-12)
+      let shuttingDown = false;
+      const gracefulShutdown = async (signal) => {
+        if (shuttingDown) return;
+        shuttingDown = true;
+        observabilityService.logStructured('info', 'server.shutdown.start', { signal });
+        const forceExit = setTimeout(() => process.exit(1), 15000);
+        if (typeof forceExit.unref === 'function') forceExit.unref();
+        try {
+          if (typeof campaignWorker.stop === 'function') campaignWorker.stop();
+          if (typeof webhookService.stop === 'function') webhookService.stop();
+          if (wfHandle && typeof wfHandle.stop === 'function') wfHandle.stop();
+          wss.clients.forEach((ws) => ws.close(1001, 'Server shutting down'));
+          await new Promise((resolve) => server.close(resolve));
+          const mongoose = require('mongoose');
+          if (mongoose.connection.readyState === 1) await mongoose.disconnect();
+        } catch (err) {
+          observabilityService.logStructured('error', 'server.shutdown.error', { message: err?.message });
+        } finally {
+          process.exit(0);
+        }
+      };
+      process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+      process.on('SIGINT', () => gracefulShutdown('SIGINT'));
       server.listen(PORT, '0.0.0.0', () => {
         const RAILWAY_STATIC_URL = process.env.RAILWAY_STATIC_URL;
         const RAILWAY_PUBLIC_DOMAIN = process.env.RAILWAY_PUBLIC_DOMAIN;

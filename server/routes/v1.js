@@ -508,8 +508,12 @@ function createV1Router(deps = {}) {
     }),
     async (req, res) => {
       try {
-        const items = await saasStore.listContacts(req.authContext);
-        res.json({ items });
+        const all = await saasStore.listContacts(req.authContext);
+        const total = all.length;
+        const limit = req.query.limit !== undefined ? Math.min(500, Math.max(1, Number(req.query.limit) || 50)) : total || 50;
+        const offset = req.query.offset !== undefined ? Math.max(0, Number(req.query.offset) || 0) : 0;
+        const items = all.slice(offset, offset + limit);
+        res.json({ items, total, limit, offset });
       } catch (err) {
         return handleRouteError(res, err, 'Failed to list contacts');
       }
@@ -1281,6 +1285,17 @@ function createV1Router(deps = {}) {
   mountRbacRoutes(router, {
     authService,
     rbacService: deps.rbacService,
+    handleRouteError,
+  });
+
+  const { mountSystemRoutes } = require('./system');
+  mountSystemRoutes(router, {
+    authService,
+    observabilityService: deps.observabilityService,
+    rbacService: deps.rbacService,
+    saasStore,
+    sessionStore,
+    intelligenceService: deps.intelligenceService,
     handleRouteError,
   });
 
