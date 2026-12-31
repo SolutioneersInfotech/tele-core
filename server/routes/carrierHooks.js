@@ -5,7 +5,8 @@ const { createConversationEngine } = require('../engine/conversationEngine');
 const xml = text => String(text ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 module.exports = (router,deps) => {
   const {sessionStore:store,saasStore:saas}=deps;
-  router.post('/carriers/:provider/:id/:step',async(req,res)=>{
+  const multipart=require('express').raw({type:'multipart/form-data',limit:'32kb'});
+  router.post('/carriers/:provider/:id/:step',multipart,async(req,res)=>{
     const {provider,id,step}=req.params;
     const deny=()=>res.sendStatus(403);
     try {
@@ -18,13 +19,17 @@ module.exports = (router,deps) => {
       let callStatus,durationSeconds,carrierCost,carrierLeg;
       if (provider==='exotel') {
         // Trust the authenticated carrier record only.
-        if (step!=='end' || req.body?.CallSid!==s.providerCallSid) return deny();
+        if (step!=='end') return deny();
+        const sid=Buffer.isBuffer(req.body)
+          ? (await new Response(req.body,{headers:{'Content-Type':req.get('Content-Type')}}).formData()).get('CallSid')
+          : req.body?.CallSid;
+        if (sid!==s.providerCallSid) return deny();
         const row=await detail(c,s.providerCallSid);
         callStatus=row.status;
         durationSeconds=row.duration;
         carrierCost=row.carrierCost;
       } else {
-        if (!signed(req,base+req.originalUrl,c.authToken) || req.body.RequestUUID!==s.providerCallSid ||
+        if (!signed(req,base+req.originalUrl,c.authToken) || (step!=='turn' && req.body.RequestUUID!==s.providerCallSid) || (step==='turn' && !s.carrierLeg) ||
           !validId(req.body.CallUUID) || (s.carrierLeg && s.carrierLeg!==req.body.CallUUID)) return deny();
         carrierLeg=req.body.CallUUID;
         if (step!=='end') {
@@ -50,6 +55,10 @@ module.exports = (router,deps) => {
       if (!['completed','failed','busy','no-answer','canceled'].includes(callStatus)) return res.sendStatus(409);
       const ended=await store.terminateSession(id,{callStatus,durationSeconds,outcome:s.outcome||callStatus,carrierLeg,carrierCost});
       if (ended?.justEnded) await saas.releaseCallSlot(s.appId,s.orgId,durationSeconds);
+      if (ended?.justEnded && carrierLeg) {
+        const row=await detail(c,carrierLeg).catch(()=>null);
+        if (row?.carrierCost) await store.updateSession(id,{carrierCost:row.carrierCost});
+      }
       res.sendStatus(204);
     } catch { res.sendStatus(503); }
   });
