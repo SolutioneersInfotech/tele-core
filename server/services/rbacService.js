@@ -375,7 +375,7 @@ function createRbacService(deps = {}) {
     const member = authContext.userId ? await store.getMember(authContext.appId, oId, authContext.userId) : null;
     if (member) {
       if (member.status !== 'active') {
-        return { role: member.role, status: member.status, permissions: [], orgId: oId, teamIds: member.teamIds || [] };
+        return { role: member.role, status: member.status, permissions: [], orgId: oId, teamIds: member.teamIds || [], explicitMember: true };
       }
       const rolePerms = ROLE_DEFINITIONS[member.role]?.permissions || [];
       return {
@@ -384,6 +384,7 @@ function createRbacService(deps = {}) {
         permissions: [...new Set([...rolePerms, ...(member.customPermissions || [])])],
         orgId: oId,
         teamIds: member.teamIds || [],
+        explicitMember: true,
       };
     }
     // Backward compatibility: existing standalone/OIDC users without explicit OrgMember row inherit admin/owner if JWT has admin, else manager
@@ -394,6 +395,7 @@ function createRbacService(deps = {}) {
       permissions: [...ROLE_DEFINITIONS[fallbackRole].permissions],
       orgId: oId,
       teamIds: [],
+      explicitMember: false,
     };
   }
 

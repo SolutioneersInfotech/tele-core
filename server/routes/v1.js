@@ -223,7 +223,7 @@ function createV1Router(deps = {}) {
                   return res.status(403).json({ code: 'member_suspended', message: 'Organization membership is suspended or removed.' });
                 }
                 const domain = resolveRbacDomain(req.path);
-                if (domain) {
+                if (domain && access.explicitMember) {
                   const mode = ['GET', 'HEAD', 'OPTIONS'].includes(req.method) ? 'read' : 'write';
                   const needed = `${domain}:${mode}`;
                   if (!access.permissions.includes(needed)) {
