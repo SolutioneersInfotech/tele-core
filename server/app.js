@@ -19,6 +19,7 @@ const { defaultIntelligenceStore, createCallIntelligenceService } = require('./s
 const { defaultApiKeyService } = require('./services/apiKeyService');
 const { defaultWebhookService } = require('./services/webhookService');
 const { defaultInboundStore, createInboundService } = require('./services/inboundService');
+const { defaultRecordingStore, createRecordingService } = require('./services/recordingService');
 
 function createApp(deps = {}) {
   const authService = deps.authService || defaultAuthService;
@@ -31,6 +32,12 @@ function createApp(deps = {}) {
   const apiKeyService = deps.apiKeyService || defaultApiKeyService;
   const webhookService = deps.webhookService || defaultWebhookService;
   const inboundStore = deps.inboundStore || defaultInboundStore;
+  const recordingService =
+    deps.recordingService ||
+    createRecordingService({
+      store: deps.recordingStore || defaultRecordingStore,
+      storage: deps.recordingStorage,
+    });
   const emitEvent = (eventType, payload) => {
     if (deps.onEvent) deps.onEvent(eventType, payload);
     void webhookService.enqueueEvent(eventType, payload).catch(() => {});
@@ -73,6 +80,7 @@ function createApp(deps = {}) {
     }),
   );
 
+  app.use('/api/v1/sessions/:sessionId/recording/ingest', express.json({ limit: '35mb' }));
   app.use(express.json());
   app.use(express.urlencoded({ extended: false }));
 
@@ -165,7 +173,7 @@ function createApp(deps = {}) {
     });
   app.use(
     '/api/v1',
-    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, inboundService, onEvent: emitEvent, vault: deps.vault }),
+    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, inboundService, recordingService, onEvent: emitEvent, vault: deps.vault }),
   );
   app.use(
     '/api',
@@ -185,6 +193,7 @@ function createApp(deps = {}) {
   app.campaignWorker = campaignWorker;
   app.intelligenceService = intelligenceService;
   app.webhookService = webhookService;
+  app.recordingService = recordingService;
   return app;
 }
 

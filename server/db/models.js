@@ -684,8 +684,65 @@ inboundNumberSchema.index({ appId: 1, orgId: 1, enabled: 1 });
 
 const RateLimitWindowModel =
   mongoose.models.RateLimitWindow || mongoose.model('RateLimitWindow', rateLimitWindowSchema);
+const recordingSettingsSchema = new mongoose.Schema(
+  {
+    scopeKey: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    enabled: { type: Boolean, default: false },
+    storageProvider: { type: String, enum: ['none', 'r2', 's3', 'memory_test'], default: 'none' },
+    retentionDays: { type: Number, default: 30 },
+    allowDownload: { type: Boolean, default: true },
+    deleteFromProviderAfterIngest: { type: Boolean, default: false },
+    disclosureText: { type: String, default: 'This call may be recorded for quality and training purposes.' },
+    updatedByUserId: { type: String, default: null },
+  },
+  { timestamps: true, collection: 'recording_settings' },
+);
+
+const callRecordingSchema = new mongoose.Schema(
+  {
+    recordingId: { type: String, required: true, unique: true, index: true },
+    voiceSessionId: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    ownerUserId: { type: String, default: null, index: true },
+    status: {
+      type: String,
+      enum: ['disabled', 'awaiting_consent', 'recording', 'processing', 'available', 'failed', 'expired', 'deleted'],
+      default: 'disabled',
+      index: true,
+    },
+    consentGranted: { type: Boolean, default: false },
+    consentEvidence: { type: String, default: null },
+    consentTimestamp: { type: Date, default: null },
+    consentWithdrawnAt: { type: Date, default: null },
+    provider: { type: String, default: null },
+    providerRecordingSid: { type: String, default: null },
+    storageProvider: { type: String, default: null },
+    storageKey: { type: String, default: null },
+    contentType: { type: String, default: 'audio/mpeg' },
+    sizeBytes: { type: Number, default: 0 },
+    durationSeconds: { type: Number, default: 0 },
+    encrypted: { type: Boolean, default: true },
+    sha256: { type: String, default: null },
+    expiresAt: { type: Date, default: null, index: true },
+    deletedAt: { type: Date, default: null },
+    auditLog: {
+      type: [{ _id: false, action: String, actorUserId: String, detail: String, at: Date }],
+      default: [],
+    },
+  },
+  { timestamps: true, collection: 'call_recordings' },
+);
+callRecordingSchema.index({ appId: 1, orgId: 1, status: 1, createdAt: -1 });
+
 const InboundNumberModel =
   mongoose.models.InboundNumber || mongoose.model('InboundNumber', inboundNumberSchema);
+const RecordingSettingsModel =
+  mongoose.models.RecordingSettings || mongoose.model('RecordingSettings', recordingSettingsSchema);
+const CallRecordingModel =
+  mongoose.models.CallRecording || mongoose.model('CallRecording', callRecordingSchema);
 
 module.exports = {
   VoiceSessionModel,
@@ -707,4 +764,6 @@ module.exports = {
   WebhookDeliveryModel,
   RateLimitWindowModel,
   InboundNumberModel,
+  RecordingSettingsModel,
+  CallRecordingModel,
 };
