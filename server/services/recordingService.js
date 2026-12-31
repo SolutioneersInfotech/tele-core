@@ -296,8 +296,8 @@ function createRecordingService(deps = {}) {
     if (download && !settings.allowDownload) {
       throw new AuthPolicyError(403, 'download_forbidden', 'Recording downloads are disabled by tenant policy.');
     }
-    const playbackToken = signMediaPath(`rec:${rec.recordingId}:inline`, 120);
-    const downloadToken = settings.allowDownload ? signMediaPath(`rec:${rec.recordingId}:attachment`, 120) : null;
+    const playbackToken = signMediaPath(`rec_${rec.recordingId}_inline.mp3`, 120);
+    const downloadToken = settings.allowDownload ? signMediaPath(`rec_${rec.recordingId}_attachment.mp3`, 120) : null;
     await store.appendAudit(rec.recordingId, {
       action: download ? 'download_signed' : 'playback_signed',
       actorUserId: authContext.userId || authContext.clientId || 'system',
@@ -317,7 +317,7 @@ function createRecordingService(deps = {}) {
 
   async function readSignedMedia(recordingId, { exp, sig, disposition = 'inline' }) {
     const mode = disposition === 'attachment' ? 'attachment' : 'inline';
-    const check = verifyMediaSignature(`rec:${recordingId}:${mode}`, exp, sig);
+    const check = verifyMediaSignature(`rec_${recordingId}_${mode}.mp3`, exp, sig);
     if (!check.valid) {
       throw new AuthPolicyError(403, 'forbidden_media', 'Invalid or expired signed recording URL');
     }
