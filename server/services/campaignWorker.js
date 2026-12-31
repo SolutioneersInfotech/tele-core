@@ -61,6 +61,14 @@ function createCampaignWorker(deps = {}) {
       throw err;
     }
 
+    // When both providerRef and providerType are omitted, resolve user's saved default database account first
+    if (campaign.ownerUserId) {
+      const savedDefault = await vault.resolve(ctx, null).catch(() => null);
+      if (savedDefault && savedDefault.mode === 'database') {
+        return { credentials: savedDefault, adapter: providers.resolve(savedDefault.provider) };
+      }
+    }
+
     const defaultAdapter = providers.resolve();
     if (!defaultAdapter.configured()) {
       const err = new Error('No persistent telephony provider is configured.');
@@ -111,8 +119,22 @@ function createCampaignWorker(deps = {}) {
   }
 
   async function processRecipient(campaign, recipient, now = new Date()) {
+    // Recheck live campaign state immediately before dispatch so pause/cancel takes effect immediately
+    const latestCampaign = await campaignStore.getCampaign(campaign.campaignId);
+    if (!latestCampaign || latestCampaign.status !== 'running') {
+      await campaignStore.updateRecipient(recipient.recipientId, {
+        status: 'queued',
+        attemptsCount: Math.max(0, recipient.attemptsCount - 1),
+        leaseOwner: null,
+        leaseExpiresAt: null,
+      });
+      await campaignStore.releaseCampaignConcurrency?.(campaign.campaignId);
+      return;
+    }
+
     const compliance = await checkPreDialCompliance(campaign, recipient);
     if (!compliance.ok) {
+      await campaignStore.releaseCampaignConcurrency?.(campaign.campaignId);
       if (compliance.status === 'retry_scheduled') {
         const nextAt = new Date(now.getTime() + (campaign.retryPolicy?.retryDelaySeconds || 300) * 1000).toISOString();
         await campaignStore.updateRecipient(recipient.recipientId, {
@@ -171,6 +193,7 @@ function createCampaignWorker(deps = {}) {
         leaseOwner: null,
         leaseExpiresAt: null,
       });
+      await campaignStore.releaseCampaignConcurrency?.(campaign.campaignId);
       return;
     }
 
@@ -179,6 +202,7 @@ function createCampaignWorker(deps = {}) {
     try {
       credBundle = await resolvePersistentCredentials(campaign);
     } catch (credErr) {
+      await campaignStore.releaseCampaignConcurrency?.(campaign.campaignId);
       await campaignStore.updateCampaign(campaign.campaignId, null, {
         status: 'paused',
         pausedAt: now.toISOString(),
@@ -195,6 +219,7 @@ function createCampaignWorker(deps = {}) {
     }
 
     if (process.env.NODE_ENV === 'production' && !callbackReady()) {
+      await campaignStore.releaseCampaignConcurrency?.(campaign.campaignId);
       await campaignStore.updateCampaign(campaign.campaignId, null, {
         status: 'paused',
         pausedAt: now.toISOString(),
@@ -213,6 +238,7 @@ function createCampaignWorker(deps = {}) {
     try {
       await saasStore.checkAndReserveCallQuota(campaign.appId, campaign.orgId);
     } catch (quotaErr) {
+      await campaignStore.releaseCampaignConcurrency?.(campaign.campaignId);
       // Requeue recipient & pause campaign if quota/cost ceiling exceeded
       const isCeiling = ['quota_exceeded', 'cost_ceiling_exceeded'].includes(quotaErr.code);
       await campaignStore.updateRecipient(recipient.recipientId, {
@@ -290,8 +316,16 @@ function createCampaignWorker(deps = {}) {
         idempotencyKey: `cmp:${campaign.campaignId}:${recipient.recipientId}:${recipient.attemptsCount}`,
       });
       session = created.session;
+      // Link attempt to voiceSessionId BEFORE calling provider dial so immediate callbacks or errors can always reconcile it
+      await campaignStore.updateAttempt(attempt.attemptId, {
+        voiceSessionId: session.voiceSessionId,
+      });
+      await campaignStore.updateRecipient(recipient.recipientId, {
+        lastSessionId: session.voiceSessionId,
+      });
     } catch (err) {
       await refund();
+      await campaignStore.releaseCampaignConcurrency?.(campaign.campaignId);
       await campaignStore.updateAttempt(attempt.attemptId, {
         status: 'failed',
         errorCode: err.code || 'session_create_failed',
@@ -360,6 +394,7 @@ function createCampaignWorker(deps = {}) {
         ['ETIMEDOUT', 'ECONNRESET', 'UND_ERR_HEADERS_TIMEOUT', 'AbortError'].includes(dialErr?.code || dialErr?.name);
 
       if (isAmbiguous) {
+        await campaignStore.releaseCampaignConcurrency?.(campaign.campaignId);
         await campaignStore.updateAttempt(attempt.attemptId, {
           status: 'ambiguous',
           voiceSessionId: session.voiceSessionId,
@@ -467,6 +502,7 @@ function createCampaignWorker(deps = {}) {
       leaseExpiresAt: null,
     });
 
+    await campaignStore.releaseCampaignConcurrency?.(campaign.campaignId);
     const refreshed = await campaignStore.refreshCampaignMetrics(campaign.campaignId);
     await maybeCompleteCampaign(refreshed);
     return refreshed;
@@ -554,12 +590,13 @@ function createCampaignWorker(deps = {}) {
         }
 
         const maxConcurrent = Math.max(1, Number(camp.limits?.maxConcurrentCalls || 2));
-        let activeCalls = await campaignStore.countActiveCampaignCalls(camp.campaignId);
 
-        while (activeCalls < maxConcurrent) {
+        while (await campaignStore.reserveCampaignConcurrency(camp.campaignId, maxConcurrent)) {
           const claimed = await campaignStore.claimNextRecipient(camp.campaignId, workerId, leaseMs, now);
-          if (!claimed) break;
-          activeCalls++;
+          if (!claimed) {
+            await campaignStore.releaseCampaignConcurrency(camp.campaignId);
+            break;
+          }
           dispatched++;
           await processRecipient(camp, claimed, now);
         }

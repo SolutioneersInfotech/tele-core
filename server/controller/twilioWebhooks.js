@@ -44,6 +44,7 @@ function createTwilioWebhookHandlers(deps = {}) {
   const ttsService = deps.ttsService || defaultTtsService;
   const campaignWorker = deps.campaignWorker || null;
   const intelligenceService = deps.intelligenceService || null;
+  const onEvent = deps.onEvent || (() => {});
   const engine =
     deps.conversationEngine ||
     createConversationEngine({ sessionStore, saasStore, ttsService });
@@ -73,12 +74,23 @@ function createTwilioWebhookHandlers(deps = {}) {
         return res.type('text/xml').send(twiml.toString());
       }
 
-      const agent = session.agentId ? await saasStore.getAgent(session.agentId) : null;
-      const template = session.templateId ? await saasStore.getTemplate(session.templateId) : null;
+      const agent =
+        session.metadata?.agentSnapshot ||
+        (session.agentId ? await saasStore.getAgent(session.agentId) : null);
+      const template =
+        session.metadata?.templateSnapshot ||
+        (session.templateId ? await saasStore.getTemplate(session.templateId) : null);
 
       await sessionStore.updateSession(session.voiceSessionId, {
         status: 'active',
         callStatus: 'in-progress',
+      });
+      onEvent('call.answered', {
+        appId: session.appId,
+        orgId: session.orgId,
+        voiceSessionId: session.voiceSessionId,
+        campaignId: session.campaignId,
+        toNumber: session.toNumber,
       });
 
       const relay = process.env.TELECORE_PHONE_RELAY === 'true' && session.ownerUserId &&
@@ -161,8 +173,12 @@ function createTwilioWebhookHandlers(deps = {}) {
         return res.type('text/xml').send(endedTwiml.toString());
       }
 
-      const agent = session.agentId ? await saasStore.getAgent(session.agentId) : null;
-      const template = session.templateId ? await saasStore.getTemplate(session.templateId) : null;
+      const agent =
+        session.metadata?.agentSnapshot ||
+        (session.agentId ? await saasStore.getAgent(session.agentId) : null);
+      const template =
+        session.metadata?.templateSnapshot ||
+        (session.templateId ? await saasStore.getTemplate(session.templateId) : null);
       const turn = await engine.processTurn({ session, userText: speechResult, agent, template });
 
       const twiml = new twilio.twiml.VoiceResponse();
@@ -253,6 +269,21 @@ function createTwilioWebhookHandlers(deps = {}) {
             const latestForIntel = await sessionStore.getSession(session.voiceSessionId);
             void intelligenceService.processSessionIntelligence(latestForIntel || ended).catch(() => {});
           }
+          const termEvent = rawStatus === 'completed' ? 'call.completed' : 'call.failed';
+          onEvent(termEvent, {
+            appId: session.appId,
+            orgId: session.orgId,
+            voiceSessionId: session.voiceSessionId,
+            campaignId: session.campaignId,
+            callStatus: rawStatus,
+            durationSeconds: Number.isFinite(durationSeconds) ? durationSeconds : 0,
+          });
+          onEvent('transcript.ready', {
+            appId: session.appId,
+            orgId: session.orgId,
+            voiceSessionId: session.voiceSessionId,
+            campaignId: session.campaignId,
+          });
         }
       } else if (['queued', 'initiated', 'ringing', 'in-progress'].includes(rawStatus)) {
         await sessionStore.updateSession(session.voiceSessionId, {

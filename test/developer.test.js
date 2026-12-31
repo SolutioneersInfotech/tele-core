@@ -173,6 +173,57 @@ test('Developer API keys: one-time secret, scope checks, rate limit, rotation, r
   assert.equal(limited.json.code, 'rate_limit_exceeded');
 });
 
+test('Non-admin API key preserves user privilege, blocks scope escalation, and atomic webhook claim prevents duplicates', async () => {
+  const nonAdminToken = await signUserToken({
+    sub: 'usr-member-1',
+    roles: ['member'],
+    permissions: ['telecore:calls.read', 'telecore:calls.write'],
+  });
+
+  // Cannot escalate to a scope the issuing user does not hold
+  const escalated = await api('/api/v1/api-keys', {
+    method: 'POST',
+    token: nonAdminToken,
+    body: { name: 'Escalated', scopes: ['telecore:messages.write'] },
+  });
+  assert.equal(escalated.status, 403);
+  assert.equal(escalated.json.code, 'scope_escalation_forbidden');
+
+  // Create key as non-admin member -> must NOT have admin privilege over another user's private agent
+  const adminToken = await signUserToken({ sub: 'usr-admin-1', roles: ['admin'] });
+  const adminAgent = await api('/api/v1/agents', {
+    method: 'POST',
+    token: adminToken,
+    body: { name: 'Admin Private Agent', systemPrompt: 'Private.' },
+  });
+  assert.equal(adminAgent.status, 201);
+
+  const memberKey = await api('/api/v1/api-keys', {
+    method: 'POST',
+    token: nonAdminToken,
+    body: { name: 'Member Key', scopes: ['telecore:calls.read'] },
+  });
+  assert.equal(memberKey.status, 201);
+
+  const memberReadAdminAgent = await api(`/api/v1/agents/${adminAgent.json.agentId}`, {
+    apiKey: memberKey.json.secret,
+  });
+  assert.equal(memberReadAdminAgent.status, 403);
+
+  // Atomic webhook delivery claim prevents concurrent double-delivery
+  const wh = await api('/api/v1/webhooks', {
+    method: 'POST',
+    token: adminToken,
+    body: { name: 'Atomic Hook', url: 'http://127.0.0.1:9999/atomic', events: ['call.completed'] },
+  });
+  assert.equal(wh.status, 201);
+  await webhookService.enqueueEvent('call.completed', { appId: 'tele-core', orgId: 'org-alpha', voiceSessionId: 'vs_1' });
+  const c1 = await webhookStore.claimNextDelivery('worker-1', 30000);
+  const c2 = await webhookStore.claimNextDelivery('worker-2', 30000);
+  assert.ok(c1);
+  assert.equal(c2, null, 'Second worker must not claim an already-leased delivery');
+});
+
 test('Webhooks: SSRF protection, HMAC-SHA256 signing, secret rotation, dead-letter & replay, and tenant isolation', async () => {
   const tokenAlpha = await signUserToken({ org_id: 'org-alpha', sub: 'usr-alpha-1' });
   const tokenBeta = await signUserToken({ org_id: 'org-beta', sub: 'usr-beta-1' });

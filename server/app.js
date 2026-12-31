@@ -155,7 +155,7 @@ function createApp(deps = {}) {
 
   app.use(
     '/api/v1',
-    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, vault: deps.vault }),
+    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, onEvent: emitEvent, vault: deps.vault }),
   );
   app.use(
     '/api',
@@ -166,6 +166,7 @@ function createApp(deps = {}) {
       ttsService,
       campaignWorker,
       intelligenceService,
+      onEvent: emitEvent,
       conversationEngine: deps.conversationEngine,
     }),
   );

@@ -1,5 +1,5 @@
 const crypto = require('node:crypto');
-const { ApiKeyModel } = require('../db/models');
+const { ApiKeyModel, RateLimitWindowModel } = require('../db/models');
 const { AuthPolicyError } = require('../auth/authService');
 const { assertResourceAccess } = require('./saasStore');
 
@@ -58,8 +58,24 @@ function scopeFilter(authContext) {
 function createMemoryApiKeyStore() {
   const byId = new Map();
   const byHash = new Map();
+  const rateCounters = new Map(); // windowKey -> { count, expiresAtMs }
 
   return {
+    async incrementRateWindow(keyId, limitPerMinute, nowMs = Date.now()) {
+      const bucket = Math.floor(nowMs / 60000);
+      const resetAtMs = (bucket + 1) * 60000;
+      const windowKey = `rl:${keyId}:${bucket}`;
+      const existing = rateCounters.get(windowKey);
+      const count = (existing && existing.expiresAtMs > nowMs ? existing.count : 0) + 1;
+      rateCounters.set(windowKey, { count, expiresAtMs: resetAtMs });
+      return {
+        count,
+        limit: limitPerMinute,
+        remaining: Math.max(0, limitPerMinute - count),
+        resetAtEpochSeconds: Math.ceil(resetAtMs / 1000),
+        retryAfterSeconds: Math.max(1, Math.ceil((resetAtMs - nowMs) / 1000)),
+      };
+    },
     async listKeys(authContext) {
       const f = scopeFilter(authContext);
       return Array.from(byId.values())
@@ -98,13 +114,36 @@ function createMemoryApiKeyStore() {
     clear() {
       byId.clear();
       byHash.clear();
+      rateCounters.clear();
     },
   };
 }
 
 function createMongoApiKeyStore(models = {}) {
   const ApiKeys = models.ApiKeyModel || ApiKeyModel;
+  const RateLimits = models.RateLimitWindowModel || RateLimitWindowModel;
   return {
+    async incrementRateWindow(keyId, limitPerMinute, nowMs = Date.now()) {
+      const bucket = Math.floor(nowMs / 60000);
+      const resetAtMs = (bucket + 1) * 60000;
+      const windowKey = `rl:${keyId}:${bucket}`;
+      const doc = await RateLimits.findOneAndUpdate(
+        { windowKey },
+        {
+          $setOnInsert: { windowKey, expiresAt: new Date(resetAtMs + 5000) },
+          $inc: { count: 1 },
+        },
+        { upsert: true, new: true },
+      ).lean();
+      const count = Number(doc?.count || 1);
+      return {
+        count,
+        limit: limitPerMinute,
+        remaining: Math.max(0, limitPerMinute - count),
+        resetAtEpochSeconds: Math.ceil(resetAtMs / 1000),
+        retryAfterSeconds: Math.max(1, Math.ceil((resetAtMs - nowMs) / 1000)),
+      };
+    },
     async listKeys(authContext) {
       const docs = await ApiKeys.find(scopeFilter(authContext)).sort({ createdAt: -1 }).lean();
       return docs.map(sanitizeKeyDoc);
@@ -154,18 +193,15 @@ const defaultApiKeyStore = getDefaultApiKeyStore();
 
 function createApiKeyService(deps = {}) {
   const store = deps.store || defaultApiKeyStore;
-  const rateWindows = new Map(); // keyId -> timestamps[]
 
-  function checkRateLimit(keyId, limitPerMinute) {
-    const now = Date.now();
-    const cutoff = now - 60000;
-    const list = (rateWindows.get(keyId) || []).filter((ts) => ts > cutoff);
-    if (list.length >= limitPerMinute) {
-      rateWindows.set(keyId, list);
-      throw new AuthPolicyError(429, 'rate_limit_exceeded', `API key rate limit (${limitPerMinute}/min) exceeded`);
+  async function checkRateLimit(keyId, limitPerMinute) {
+    const info = await store.incrementRateWindow(keyId, limitPerMinute);
+    if (info.count > limitPerMinute) {
+      const err = new AuthPolicyError(429, 'rate_limit_exceeded', `API key rate limit (${limitPerMinute}/min) exceeded`);
+      err.rateLimit = info;
+      throw err;
     }
-    list.push(now);
-    rateWindows.set(keyId, list);
+    return info;
   }
 
   async function createApiKey(authContext, input = {}) {
@@ -179,6 +215,14 @@ function createApiKeyService(deps = {}) {
     const invalidScopes = requestedScopes.filter((s) => !ALLOWED_API_KEY_SCOPES.includes(s));
     if (invalidScopes.length > 0) {
       throw new AuthPolicyError(400, 'invalid_scope', `Unsupported API key scope(s): ${invalidScopes.join(', ')}`);
+    }
+    // Prevent scope/permission escalation beyond the issuing user's own permissions
+    if (!authContext.isAdmin && !authContext.isPlatformAdmin) {
+      const userPerms = Array.isArray(authContext.permissions) ? authContext.permissions : [];
+      const escalated = requestedScopes.filter((s) => !userPerms.includes(s));
+      if (escalated.length > 0) {
+        throw new AuthPolicyError(403, 'scope_escalation_forbidden', `Cannot grant scopes you do not possess: ${escalated.join(', ')}`);
+      }
     }
     const rateLimitPerMinute = Math.max(10, Math.min(Number(input.rateLimitPerMinute || 120), 2000));
     let expiresAt = null;
@@ -197,6 +241,9 @@ function createApiKeyService(deps = {}) {
       appId: authContext.appId,
       orgId: authContext.orgId || null,
       ownerUserId: authContext.userId || null,
+      ownerIsAdmin: Boolean(authContext.isAdmin && !authContext.isPlatformAdmin),
+      ownerRoles: Array.isArray(authContext.roles) ? authContext.roles.filter((r) => r !== 'platform_admin') : [],
+      ownerPermissions: Array.isArray(authContext.permissions) ? authContext.permissions : [],
       name,
       prefix,
       keyHash,
@@ -260,7 +307,7 @@ function createApiKeyService(deps = {}) {
       throw new AuthPolicyError(401, 'api_key_expired', 'API key has expired');
     }
 
-    checkRateLimit(doc.keyId, Number(doc.rateLimitPerMinute || 120));
+    const rateLimit = await checkRateLimit(doc.keyId, Number(doc.rateLimitPerMinute || 120));
 
     const requiredScopes = [
       ...(options.requiredScopes || []),
@@ -276,6 +323,7 @@ function createApiKeyService(deps = {}) {
     void store.touchLastUsed(doc.keyId);
 
     return {
+      rateLimit,
       claims: {
         sub: doc.ownerUserId || doc.keyId,
         client_id: doc.keyId,
@@ -292,9 +340,10 @@ function createApiKeyService(deps = {}) {
         clientId: doc.keyId,
         appId: doc.appId,
         orgId: doc.orgId || null,
-        isAdmin: true,
+        // Preserve the issuing user's authorization level; never unconditionally elevate to admin
+        isAdmin: Boolean(doc.ownerIsAdmin),
         isPlatformAdmin: false,
-        roles: ['api_key'],
+        roles: Array.isArray(doc.ownerRoles) ? doc.ownerRoles : [],
         permissions: keyScopes,
         scopes: keyScopes,
       },

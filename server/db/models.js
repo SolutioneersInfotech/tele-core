@@ -72,6 +72,9 @@ const agentSchema = new mongoose.Schema(
     appId: { type: String, required: true, index: true },
     orgId: { type: String, default: null, index: true },
     ownerUserId: { type: String, default: null, index: true },
+    ownerIsAdmin: { type: Boolean, default: false },
+    ownerRoles: { type: [String], default: [] },
+    ownerPermissions: { type: [String], default: [] },
     name: { type: String, required: true },
     useCase: {
       type: String,
@@ -108,6 +111,9 @@ const contactSchema = new mongoose.Schema(
     appId: { type: String, required: true, index: true },
     orgId: { type: String, default: null, index: true },
     ownerUserId: { type: String, default: null, index: true },
+    ownerIsAdmin: { type: Boolean, default: false },
+    ownerRoles: { type: [String], default: [] },
+    ownerPermissions: { type: [String], default: [] },
     name: { type: String, required: true },
     phone: { type: String, required: true, index: true },
     email: { type: String, default: null },
@@ -242,6 +248,7 @@ const campaignSchema = new mongoose.Schema(
     },
     estimatedCost: { type: mongoose.Schema.Types.Mixed, default: null },
     metrics: { type: mongoose.Schema.Types.Mixed, default: {} },
+    activeCallsCount: { type: Number, default: 0 },
     startedAt: { type: Date, default: null },
     pausedAt: { type: Date, default: null },
     completedAt: { type: Date, default: null },
@@ -514,6 +521,9 @@ const apiKeySchema = new mongoose.Schema(
     appId: { type: String, required: true, index: true },
     orgId: { type: String, default: null, index: true },
     ownerUserId: { type: String, default: null, index: true },
+    ownerIsAdmin: { type: Boolean, default: false },
+    ownerRoles: { type: [String], default: [] },
+    ownerPermissions: { type: [String], default: [] },
     name: { type: String, required: true },
     prefix: { type: String, required: true },
     keyHash: { type: String, required: true, unique: true, index: true },
@@ -549,6 +559,9 @@ const webhookEndpointSchema = new mongoose.Schema(
     appId: { type: String, required: true, index: true },
     orgId: { type: String, default: null, index: true },
     ownerUserId: { type: String, default: null, index: true },
+    ownerIsAdmin: { type: Boolean, default: false },
+    ownerRoles: { type: [String], default: [] },
+    ownerPermissions: { type: [String], default: [] },
     name: { type: String, required: true },
     url: { type: String, required: true },
     events: { type: [String], default: [] },
@@ -577,13 +590,15 @@ const webhookDeliverySchema = new mongoose.Schema(
     payload: { type: mongoose.Schema.Types.Mixed, default: {} },
     status: {
       type: String,
-      enum: ['pending', 'delivered', 'retrying', 'dead_letter'],
+      enum: ['pending', 'delivering', 'delivered', 'retrying', 'dead_letter'],
       default: 'pending',
       index: true,
     },
     attempts: { type: Number, default: 0 },
     maxAttempts: { type: Number, default: 5 },
     nextAttemptAt: { type: Date, default: Date.now, index: true },
+    leaseOwner: { type: String, default: null },
+    leaseExpiresAt: { type: Date, default: null, index: true },
     responseStatus: { type: Number, default: null },
     responseSnippet: { type: String, default: null },
     lastError: { type: String, default: null },
@@ -606,8 +621,19 @@ const ApiKeyModel =
   mongoose.models.ApiKey || mongoose.model('ApiKey', apiKeySchema);
 const WebhookEndpointModel =
   mongoose.models.WebhookEndpoint || mongoose.model('WebhookEndpoint', webhookEndpointSchema);
+const rateLimitWindowSchema = new mongoose.Schema(
+  {
+    windowKey: { type: String, required: true, unique: true, index: true },
+    count: { type: Number, default: 0 },
+    expiresAt: { type: Date, required: true, expires: 0 },
+  },
+  { collection: 'rate_limit_windows' },
+);
+
 const WebhookDeliveryModel =
   mongoose.models.WebhookDelivery || mongoose.model('WebhookDelivery', webhookDeliverySchema);
+const RateLimitWindowModel =
+  mongoose.models.RateLimitWindow || mongoose.model('RateLimitWindow', rateLimitWindowSchema);
 
 module.exports = {
   VoiceSessionModel,
@@ -627,4 +653,5 @@ module.exports = {
   ApiKeyModel,
   WebhookEndpointModel,
   WebhookDeliveryModel,
+  RateLimitWindowModel,
 };

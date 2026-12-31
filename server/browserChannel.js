@@ -1,5 +1,5 @@
 // Browser clients handle recognition and playback. Only text crosses this socket.
-function createBrowserChannel({ sessionStore, saasStore, conversationEngine }) {
+function createBrowserChannel({ sessionStore, saasStore, conversationEngine, intelligenceService = null }) {
   const active = new Set();
   return function connect(ws, session) {
     const id = session.voiceSessionId;
@@ -21,6 +21,11 @@ function createBrowserChannel({ sessionStore, saasStore, conversationEngine }) {
       sessionStore.unregisterSocket(id, ws);
       if (ws.readyState === 1) ws.close(1000, 'Test ended');
       sessionStore.terminateSession(id, { callStatus: outcome === 'failed' ? 'failed' : 'completed', outcome })
+        .then((ended) => {
+          if (ended?.justEnded && intelligenceService) {
+            void intelligenceService.processSessionIntelligence(ended).catch(() => {});
+          }
+        })
         .catch(() => console.error('Browser session cleanup failed'))
         .finally(() => active.delete(id));
     }

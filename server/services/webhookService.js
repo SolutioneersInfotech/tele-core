@@ -1,5 +1,7 @@
 const crypto = require('node:crypto');
 const dns = require('node:dns').promises;
+const http = require('node:http');
+const https = require('node:https');
 const net = require('node:net');
 const { WebhookEndpointModel, WebhookDeliveryModel } = require('../db/models');
 const { AuthPolicyError } = require('../auth/authService');
@@ -107,15 +109,15 @@ function validateWebhookUrlSyntax(rawUrl, { allowLocalhostInTest = false } = {})
   return parsed.toString();
 }
 
-async function assertSafeDestinationDns(urlStr, { allowLocalhostInTest = false } = {}) {
+async function resolveSafeDestinationIp(urlStr, { allowLocalhostInTest = false } = {}) {
   const parsed = new URL(urlStr);
   const host = parsed.hostname.toLowerCase();
   if (allowLocalhostInTest && process.env.NODE_ENV === 'test' && (host === '127.0.0.1' || host === 'localhost')) {
-    return;
+    return { address: '127.0.0.1', family: 4 };
   }
   if (net.isIP(host)) {
     if (isPrivateIp(host)) throw new AuthPolicyError(400, 'ssrf_blocked', 'Private IP address blocked');
-    return;
+    return { address: host, family: net.isIP(host) };
   }
   const records = await dns.lookup(host, { all: true });
   if (!records || records.length === 0) {
@@ -126,6 +128,57 @@ async function assertSafeDestinationDns(urlStr, { allowLocalhostInTest = false }
       throw new AuthPolicyError(400, 'ssrf_blocked', 'Webhook host resolves to a private/internal IP address');
     }
   }
+  return { address: records[0].address, family: records[0].family || (net.isIP(records[0].address) || 4) };
+}
+
+function postToPinnedAddress(urlStr, { address, family, headers, body, timeoutMs = 8000 }) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(urlStr);
+    const transport = parsed.protocol === 'https:' ? https : http;
+    const req = transport.request(
+      {
+        protocol: parsed.protocol,
+        hostname: parsed.hostname,
+        port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
+        path: `${parsed.pathname}${parsed.search}`,
+        method: 'POST',
+        headers: {
+          ...headers,
+          Host: parsed.host,
+          'Content-Length': Buffer.byteLength(body),
+        },
+        servername: parsed.protocol === 'https:' ? parsed.hostname : undefined,
+        lookup: (_hostname, _opts, cb) => cb(null, address, family),
+      },
+      (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400) {
+          res.resume();
+          return reject(Object.assign(new Error(`Unsafe redirect blocked (HTTP ${res.statusCode})`), { httpStatus: res.statusCode }));
+        }
+        const chunks = [];
+        let total = 0;
+        res.on('data', (chunk) => {
+          if (total < 4096) {
+            chunks.push(chunk);
+            total += chunk.length;
+          }
+        });
+        res.on('end', () => {
+          resolve({
+            ok: res.statusCode >= 200 && res.statusCode < 300,
+            status: res.statusCode,
+            text: async () => Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+      },
+    );
+    req.setTimeout(timeoutMs, () => {
+      req.destroy(new Error('Webhook request timed out'));
+    });
+    req.on('error', reject);
+    req.write(body);
+    req.end();
+  });
 }
 
 function minimizePayload(value, depth = 0) {
@@ -277,6 +330,33 @@ function createMemoryWebhookStore() {
         .slice(0, limit)
         .map(sanitizeDelivery);
     },
+    async claimNextDelivery(workerId, leaseMs = 30000, now = new Date()) {
+      const nowMs = now.getTime();
+      for (const d of deliveries.values()) {
+        if (!['pending', 'retrying'].includes(d.status)) continue;
+        if (d.nextAttemptAt && new Date(d.nextAttemptAt).getTime() > nowMs) continue;
+        d.status = 'delivering';
+        d.leaseOwner = workerId;
+        d.leaseExpiresAt = new Date(nowMs + leaseMs).toISOString();
+        d.updatedAt = now.toISOString();
+        return sanitizeDelivery(d);
+      }
+      return null;
+    },
+    async reclaimExpiredDeliveryLeases(now = new Date()) {
+      const nowMs = now.getTime();
+      let count = 0;
+      for (const d of deliveries.values()) {
+        if (d.status === 'delivering' && d.leaseExpiresAt && new Date(d.leaseExpiresAt).getTime() <= nowMs) {
+          d.status = 'retrying';
+          d.leaseOwner = null;
+          d.leaseExpiresAt = null;
+          d.nextAttemptAt = now.toISOString();
+          count++;
+        }
+      }
+      return count;
+    },
     clear() {
       endpoints.clear();
       deliveries.clear();
@@ -346,6 +426,30 @@ function createMongoWebhookStore(models = {}) {
         .lean();
       return docs.map(sanitizeDelivery);
     },
+    async claimNextDelivery(workerId, leaseMs = 30000, now = new Date()) {
+      const doc = await Deliveries.findOneAndUpdate(
+        {
+          status: { $in: ['pending', 'retrying'] },
+          nextAttemptAt: { $lte: now },
+        },
+        {
+          $set: {
+            status: 'delivering',
+            leaseOwner: workerId,
+            leaseExpiresAt: new Date(now.getTime() + leaseMs),
+          },
+        },
+        { sort: { nextAttemptAt: 1 }, new: true },
+      ).lean();
+      return sanitizeDelivery(doc);
+    },
+    async reclaimExpiredDeliveryLeases(now = new Date()) {
+      const res = await Deliveries.updateMany(
+        { status: 'delivering', leaseExpiresAt: { $lte: now } },
+        { $set: { status: 'retrying', leaseOwner: null, leaseExpiresAt: null, nextAttemptAt: now } },
+      );
+      return res.modifiedCount || 0;
+    },
     clear() {},
   };
 }
@@ -362,8 +466,9 @@ const defaultWebhookStore = getDefaultWebhookStore();
 
 function createWebhookService(deps = {}) {
   const store = deps.store || defaultWebhookStore;
-  const fetchImpl = deps.fetchImpl || fetch;
+  const fetchImpl = deps.fetchImpl || null;
   const allowLocalhostInTest = Boolean(deps.allowLocalhostInTest);
+  const workerId = deps.workerId || `whwrk_${process.pid}_${crypto.randomBytes(4).toString('hex')}`;
   let timer = null;
 
   async function createWebhook(authContext, input = {}) {
@@ -436,21 +541,30 @@ function createWebhookService(deps = {}) {
     }
 
     try {
-      await assertSafeDestinationDns(endpoint.url, { allowLocalhostInTest });
-      const res = await fetchImpl(endpoint.url, {
-        method: 'POST',
-        redirect: 'error',
-        signal: AbortSignal.timeout(8000),
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent': 'TeleCore-Webhooks/1.0',
-          'X-TeleCore-Event-Id': delivery.eventId,
-          'X-TeleCore-Event-Type': delivery.eventType,
-          'X-TeleCore-Timestamp': String(timestampSec),
-          'X-TeleCore-Signature': sigParts.join(','),
-        },
-        body: bodyStr,
-      });
+      const resolved = await resolveSafeDestinationIp(endpoint.url, { allowLocalhostInTest });
+      const headers = {
+        'Content-Type': 'application/json',
+        'User-Agent': 'TeleCore-Webhooks/1.0',
+        'X-TeleCore-Event-Id': delivery.eventId,
+        'X-TeleCore-Event-Type': delivery.eventType,
+        'X-TeleCore-Timestamp': String(timestampSec),
+        'X-TeleCore-Signature': sigParts.join(','),
+      };
+      const res = fetchImpl
+        ? await fetchImpl(endpoint.url, {
+            method: 'POST',
+            redirect: 'error',
+            signal: AbortSignal.timeout(8000),
+            headers,
+            body: bodyStr,
+          })
+        : await postToPinnedAddress(endpoint.url, {
+            address: resolved.address,
+            family: resolved.family,
+            headers,
+            body: bodyStr,
+            timeoutMs: 8000,
+          });
       const snippet = (await res.text().catch(() => '')).slice(0, 300);
       if (res.ok) {
         const nowIso = new Date().toISOString();
@@ -462,6 +576,8 @@ function createWebhookService(deps = {}) {
           responseSnippet: snippet,
           lastError: null,
           deliveredAt: nowIso,
+          leaseOwner: null,
+          leaseExpiresAt: null,
         });
       }
       throw Object.assign(new Error(`HTTP ${res.status}`), { httpStatus: res.status, snippet });
@@ -477,6 +593,8 @@ function createWebhookService(deps = {}) {
         responseSnippet: err.snippet || null,
         lastError: err.message,
         nextAttemptAt: isDead ? null : new Date(Date.now() + backoffSec * 1000).toISOString(),
+        leaseOwner: null,
+        leaseExpiresAt: null,
       });
     }
   }
@@ -542,11 +660,13 @@ function createWebhookService(deps = {}) {
     return deliverOne(reset);
   }
 
-  async function processPendingDeliveries(now = new Date()) {
-    const due = await store.findDueDeliveries(now, 25);
+  async function processPendingDeliveries(now = new Date(), maxBatch = 25) {
+    await store.reclaimExpiredDeliveryLeases(now);
     const results = [];
-    for (const d of due) {
-      results.push(await deliverOne(d));
+    for (let i = 0; i < maxBatch; i++) {
+      const claimed = await store.claimNextDelivery(workerId, 30000, now);
+      if (!claimed) break;
+      results.push(await deliverOne(claimed));
     }
     return results;
   }
