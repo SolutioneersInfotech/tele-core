@@ -1,3 +1,4 @@
+const agentConfig = require('../services/agentConfig');
 const { phoneProviders, callbackReady } = require('../services/phoneProviders');
 const express = require('express');
 const fs = require('node:fs');
@@ -380,6 +381,7 @@ function createV1Router(deps = {}) {
           throw new AuthPolicyError(400, 'provider_disabled', 'ElevenLabs is disabled by default (ELEVENLABS_ENABLED=true required)');
         }
         const agent = await saasStore.createAgent(req.authContext, {
+          ...agentConfig.validate(body),
           name: body.name.trim(),
           useCase: body.useCase,
           systemPrompt: body.systemPrompt.trim(),
@@ -394,6 +396,23 @@ function createV1Router(deps = {}) {
         return res.status(201).json(agent);
       } catch (err) {
         return handleRouteError(res, err, 'Failed to create agent');
+      }
+    },
+  );
+
+  router.get(
+    '/agents/:agentId/versions',
+    authService.authenticate({
+      allowedFlows: ['access', 'service'],
+      requiredPermissions: ['telecore:calls.read'],
+      requiredScopes: ['telecore:calls.read'],
+    }),
+    async (req, res) => {
+      try {
+        const agent = await saasStore.agentHistory(req.params.agentId, req.authContext);
+        res.json({ items: agent });
+      } catch (err) {
+        return handleRouteError(res, err, 'Failed to fetch agent');
       }
     },
   );
@@ -428,11 +447,9 @@ function createV1Router(deps = {}) {
         if (body.ttsProvider === 'elevenlabs' && process.env.ELEVENLABS_ENABLED !== 'true') {
           throw new AuthPolicyError(400, 'provider_disabled', 'ElevenLabs is disabled by default');
         }
-        const safePatch = {};
-        for (const key of ['name', 'useCase', 'systemPrompt', 'greeting', 'language', 'ttsProvider', 'voiceId', 'modelTier', 'objectives', 'maxTurns', 'status']) {
-          if (body[key] !== undefined) safePatch[key] = body[key];
-        }
-        const updated = await saasStore.updateAgent(req.params.agentId, req.authContext, safePatch);
+        const safePatch = agentConfig.validate(body);
+        if (!Object.keys(safePatch).length) throw new AuthPolicyError(400, 'validation_error', 'No agent changes');
+        const updated = await saasStore.updateAgent(req.params.agentId, req.authContext, safePatch, body.expectedVersion);
         res.json(updated);
       } catch (err) {
         return handleRouteError(res, err, 'Failed to update agent');

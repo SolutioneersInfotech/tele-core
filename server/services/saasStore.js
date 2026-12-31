@@ -1,3 +1,4 @@
+const config = require('./agentConfig');
 const crypto = require('node:crypto');
 const {
   AgentModel,
@@ -56,6 +57,7 @@ function assertResourceAccess(authContext, resource, resourceName = 'resource') 
 
 function createMemorySaasStore() {
   const agents = new Map();
+  const revisions = new Map();
   const contacts = new Map();
   const templates = new Map();
   const turns = new Map(); // voiceSessionId -> turn[]
@@ -104,6 +106,11 @@ function createMemorySaasStore() {
         appId: authContext.appId,
         orgId: authContext.orgId || null,
         ownerUserId: authContext.userId || null,
+        personality: data.personality || '',
+        speakingStyle: data.speakingStyle || '',
+        llmProvider: data.llmProvider || '',
+        knowledgeBase: data.knowledgeBase || [],
+        variables: data.variables || {},
         name: data.name,
         useCase: data.useCase || 'lead_qualification',
         systemPrompt: data.systemPrompt,
@@ -122,12 +129,16 @@ function createMemorySaasStore() {
       agents.set(agent.agentId, agent);
       return agent;
     },
-    async updateAgent(agentId, authContext, patch) {
+    async agentHistory(agentId, authContext) {
+      assertResourceAccess(authContext, agents.get(agentId), 'agent');
+      return (revisions.get(agentId) || []).slice().reverse();
+    },
+    async updateAgent(agentId, authContext, patch, expectedVersion) {
       const existing = agents.get(agentId) || null;
       assertResourceAccess(authContext, existing, 'agent');
       const updated = {
         ...existing,
-        ...patch,
+        ...config.validate(patch),
         agentId: existing.agentId,
         appId: existing.appId,
         orgId: existing.orgId,
@@ -135,6 +146,9 @@ function createMemorySaasStore() {
         version: existing.version + 1,
         updatedAt: new Date().toISOString(),
       };
+      if (expectedVersion !== undefined && expectedVersion !== existing.version) config.conflict();
+      config.validate(updated);
+      revisions.set(agentId, [...(revisions.get(agentId) || []), config.snapshot(existing)].slice(-10));
       agents.set(agentId, updated);
       return updated;
     },
@@ -142,6 +156,7 @@ function createMemorySaasStore() {
       const existing = agents.get(agentId) || null;
       assertResourceAccess(authContext, existing, 'agent');
       agents.delete(agentId);
+      revisions.delete(agentId);
       return true;
     },
 
@@ -345,6 +360,7 @@ function createMemorySaasStore() {
 
     clear() {
       agents.clear();
+      revisions.clear();
       contacts.clear();
       templates.clear();
       turns.clear();
@@ -392,6 +408,11 @@ function createMongoSaasStore(models = {}) {
         appId: authContext.appId,
         orgId: authContext.orgId || null,
         ownerUserId: authContext.userId || null,
+        personality: data.personality || '',
+        speakingStyle: data.speakingStyle || '',
+        llmProvider: data.llmProvider || '',
+        knowledgeBase: data.knowledgeBase || [],
+        variables: data.variables || {},
         name: data.name,
         useCase: data.useCase || 'lead_qualification',
         systemPrompt: data.systemPrompt,
@@ -407,15 +428,23 @@ function createMongoSaasStore(models = {}) {
       });
       return toPlain(created);
     },
-    async updateAgent(agentId, authContext, patch) {
+    async agentHistory(agentId, authContext) {
+      const agent = await Agents.findOne({ agentId }).select('+revisions').lean();
+      assertResourceAccess(authContext, agent, 'agent');
+      return (agent.revisions || []).slice().reverse();
+    },
+    async updateAgent(agentId, authContext, patch, expectedVersion) {
       const existing = toPlain(await Agents.findOne({ agentId }).lean());
       assertResourceAccess(authContext, existing, 'agent');
-      const { agentId: _a, appId: _ap, orgId: _o, ownerUserId: _ow, version: _v, ...safePatch } = patch;
+      if (expectedVersion !== undefined && expectedVersion !== existing.version) config.conflict();
+      const safePatch = config.validate({ ...existing, ...patch });
       const updated = await Agents.findOneAndUpdate(
-        { agentId },
-        { $set: safePatch, $inc: { version: 1 } },
+        { agentId, version: existing.version },
+        { $set: safePatch, $inc: { version: 1 },
+          $push: { revisions: { $each: [config.snapshot(existing)], $slice: -10 } } },
         { new: true },
       ).lean();
+      if (!updated) config.conflict();
       return toPlain(updated);
     },
     async deleteAgent(agentId, authContext) {

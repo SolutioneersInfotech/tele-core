@@ -140,6 +140,9 @@ test('Tenant-scoped CRUD for agents (with versioning), contacts, and templates',
     headers: { Authorization: `Bearer ${userA}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       name: 'Lead Qualifier',
+      variables: { company: 'Acme' },
+      knowledgeBase: [{ title: 'Policy', text: 'Free returns' }],
+      personality: 'calm', speakingStyle: 'short sentences', llmProvider: 'gemini',
       useCase: 'lead_qualification',
       systemPrompt: 'Qualify inbound leads politely.',
       greeting: 'Hi! Calling from Acme.',
@@ -166,6 +169,24 @@ test('Tenant-scoped CRUD for agents (with versioning), contacts, and templates',
     headers: { Authorization: `Bearer ${userB}` },
   });
   assert.equal(crossRes.status, 403);
+
+  const url = `${baseUrl}/api/v1/agents/${agent.agentId}`;
+  const headers = { Authorization: `Bearer ${userA}`, 'Content-Type': 'application/json' };
+  const history = await (await fetch(url + '/versions', { headers })).json();
+  const [prior] = history.items;
+  assert.equal(prior.version, 1);
+  assert.equal(prior.personality, 'calm');
+  assert.deepEqual(prior.variables, { company: 'Acme' });
+  assert.equal(prior.knowledgeBase[0].text, 'Free returns');
+  assert.equal((await fetch(url + '/versions', { headers: { Authorization: `Bearer ${userB}` } })).status, 403);
+  const put = body => fetch(url, { method: 'PUT', headers, body: JSON.stringify(body) });
+  assert.equal((await put({ ...prior, expectedVersion: 1 })).status, 409);
+  assert.equal((await put({ variables: { constructor: 'bad' } })).status, 400);
+  assert.equal((await put({ knowledgeBase: [{ title: 'bad', text: 'x'.repeat(16001) }] })).status, 400);
+  const restored = await (await put({ ...prior, expectedVersion: 2 })).json();
+  assert.equal(restored.version, 3);
+  assert.equal(restored.greeting, agent.greeting);
+  assert.equal(restored.revisions, undefined);
 
   // Create Contact & Template
   const ctRes = await fetch(`${baseUrl}/api/v1/contacts`, {
