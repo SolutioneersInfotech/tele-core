@@ -293,11 +293,9 @@ function createWorkflowService(deps = {}) {
       }
 
       if (action.type === 'add_contact_tags' && saasStore && execution.payload?.contactId) {
-        const contact = await saasStore.getContact(execution.payload.contactId, ctx).catch(() => null);
-        if (contact) {
-          const tags = [...new Set([...(contact.tags || []), ...(Array.isArray(cfg.tags) ? cfg.tags : [cfg.tag].filter(Boolean))])];
-          await saasStore.updateContact(contact.contactId, ctx, { tags });
-        }
+        const contact = await saasStore.getContact(execution.payload.contactId, ctx);
+        const tags = [...new Set([...(contact.tags || []), ...(Array.isArray(cfg.tags) ? cfg.tags : [cfg.tag].filter(Boolean))])];
+        await saasStore.updateContact(contact.contactId, ctx, { tags });
         results.push({ actionType: action.type, status: 'ok' });
       } else if ((action.type === 'update_lead_status' || action.type === 'schedule_callback' || action.type === 'create_followup_task' || action.type === 'assign_team_member') && intelligenceStore) {
         const phone = execution.payload?.phone || execution.payload?.toNumber || execution.payload?.fromNumber;
