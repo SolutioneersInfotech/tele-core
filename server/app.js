@@ -80,6 +80,7 @@ function createApp(deps = {}) {
     }),
   );
 
+  app.use('/api/v1/sessions/:sessionId/recording/ingest', express.json({ limit: '35mb' }));
   app.use(express.json());
   app.use(express.urlencoded({ extended: false }));
 
@@ -192,6 +193,7 @@ function createApp(deps = {}) {
   app.campaignWorker = campaignWorker;
   app.intelligenceService = intelligenceService;
   app.webhookService = webhookService;
+  app.recordingService = recordingService;
   return app;
 }
 

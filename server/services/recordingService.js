@@ -293,6 +293,9 @@ function createRecordingService(deps = {}) {
     if (rec.status !== 'available' || !rec.storageKey) {
       return { ...normalizeRecording(rec), playbackUrl: null, downloadUrl: null, allowDownload: settings.allowDownload };
     }
+    if (rec.expiresAt && new Date(rec.expiresAt).getTime() <= Date.now()) {
+      throw new AuthPolicyError(410, 'recording_expired', 'Recording retention period has expired.');
+    }
     if (download && !settings.allowDownload) {
       throw new AuthPolicyError(403, 'download_forbidden', 'Recording downloads are disabled by tenant policy.');
     }
@@ -325,6 +328,9 @@ function createRecordingService(deps = {}) {
     if (!rec || rec.status !== 'available' || !rec.storageKey) {
       throw new AuthPolicyError(404, 'recording_not_found', 'Recording not found or no longer available');
     }
+    if (rec.expiresAt && new Date(rec.expiresAt).getTime() <= Date.now()) {
+      throw new AuthPolicyError(410, 'recording_expired', 'Recording retention period has expired.');
+    }
     const buffer = await storage.getObject(rec.storageKey);
     return { buffer, contentType: rec.contentType || 'audio/mpeg', recordingId: rec.recordingId, mode };
   }
@@ -333,7 +339,10 @@ function createRecordingService(deps = {}) {
     const rec = await store.getBySession(session.voiceSessionId);
     if (!rec) throw new AuthPolicyError(404, 'recording_not_found', 'Recording not found');
     if (rec.storageKey) {
-      await storage.deleteObject(rec.storageKey).catch(() => {});
+      const removed = await storage.deleteObject(rec.storageKey);
+      if (!removed) {
+        throw new AuthPolicyError(502, 'storage_delete_failed', 'Failed to delete recording from private storage; retry again.');
+      }
     }
     const updated = await store.upsertRecording(
       session.voiceSessionId,
@@ -345,15 +354,35 @@ function createRecordingService(deps = {}) {
 
   async function cleanupExpiredRecordings(now = new Date()) {
     const expired = await store.findExpired(now);
+    let cleaned = 0;
     for (const rec of expired) {
-      if (rec.storageKey) await storage.deleteObject(rec.storageKey).catch(() => {});
+      if (rec.storageKey) {
+        const removed = await storage.deleteObject(rec.storageKey).catch(() => false);
+        if (!removed) continue; // retain storageKey for retry on next sweep
+      }
       await store.upsertRecording(
         rec.voiceSessionId,
         { status: 'expired', storageKey: null },
         { action: 'expired', actorUserId: 'retention-worker', detail: 'Retention period elapsed; media purged' },
       );
+      cleaned++;
     }
-    return expired.length;
+    return cleaned;
+  }
+
+  let cleanupTimer = null;
+  function startRetentionWorker(intervalMs = 3600000) {
+    if (cleanupTimer) return;
+    cleanupTimer = setInterval(() => {
+      void cleanupExpiredRecordings().catch(() => {});
+    }, intervalMs);
+    if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
+  }
+  function stopRetentionWorker() {
+    if (cleanupTimer) {
+      clearInterval(cleanupTimer);
+      cleanupTimer = null;
+    }
   }
 
   return {
@@ -365,6 +394,8 @@ function createRecordingService(deps = {}) {
     readSignedMedia,
     deleteRecording,
     cleanupExpiredRecordings,
+    startRetentionWorker,
+    stopRetentionWorker,
   };
 }
 
