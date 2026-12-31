@@ -1081,6 +1081,9 @@ function createV1Router(deps = {}) {
         if (session.direction === 'outbound' && updated?.justEnded) {
           await saasStore.releaseCallSlot(session.appId, session.orgId, session.durationSeconds || 0);
         }
+        if (updated?.justEnded && deps.intelligenceService) {
+          void deps.intelligenceService.processSessionIntelligence(updated).catch(() => {});
+        }
         return res.json(formatSessionDto(updated));
       } catch (err) {
         return handleRouteError(res, err, 'Failed to terminate voice session');

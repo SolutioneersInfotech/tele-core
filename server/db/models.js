@@ -446,6 +446,7 @@ const callIntelligenceSchema = new mongoose.Schema(
       index: true,
     },
     manualDispositionOverride: { type: Boolean, default: false },
+    finalized: { type: Boolean, default: true },
     confidence: { type: Number, default: null },
     source: { type: String, default: 'reused_rolling_analysis' },
     processedAt: { type: Date, default: Date.now },

@@ -334,11 +334,12 @@ function createMongoIntelligenceStore(models = {}) {
       return normalizeIntel(await Intel.findOne({ voiceSessionId }).lean());
     },
     async upsertIntelligence(voiceSessionId, data) {
+      const { _id, intelligenceId: _iid, voiceSessionId: _vsid, createdAt: _c, updatedAt: _u, ...safeData } = data || {};
       const doc = await Intel.findOneAndUpdate(
         { voiceSessionId },
         {
           $setOnInsert: { intelligenceId: `ci_${crypto.randomUUID()}`, voiceSessionId },
-          $set: { ...data, processedAt: new Date() },
+          $set: { ...safeData, processedAt: new Date() },
         },
         { upsert: true, new: true },
       ).lean();
@@ -354,11 +355,12 @@ function createMongoIntelligenceStore(models = {}) {
     },
 
     async upsertLeadByPhone(appId, orgId, phone, patch) {
+      const { _id, leadId: _lid, appId: _a, orgId: _o, phone: _p, createdAt: _c, updatedAt: _u, ...safePatch } = patch || {};
       const doc = await Leads.findOneAndUpdate(
         { appId, orgId: orgId || null, phone },
         {
           $setOnInsert: { leadId: `ld_${crypto.randomUUID()}`, appId, orgId: orgId || null, phone },
-          $set: patch,
+          $set: safePatch,
         },
         { upsert: true, new: true },
       ).lean();
@@ -450,9 +452,12 @@ function createCallIntelligenceService(deps = {}) {
 
   async function processSessionIntelligence(session, { force = false } = {}) {
     if (!session) return null;
+    const isTerminal = session.status === 'ended';
     const existing = await intelligenceStore.getBySessionId(session.voiceSessionId);
-    if (existing && !force) return existing;
-    if (existing?.manualDispositionOverride && !force) return existing;
+    if (existing && !force) {
+      if (existing.manualDispositionOverride) return existing;
+      if (existing.finalized || !isTerminal) return existing;
+    }
 
     const [turns, agent, contact] = await Promise.all([
       saasStore.getTurns(session.voiceSessionId),
@@ -461,6 +466,22 @@ function createCallIntelligenceService(deps = {}) {
     ]);
 
     const derived = deriveIntelligenceFromTurns({ session, turns, agent });
+    // Do not permanently cache active/non-terminal calls unless forced; mark finalized only when ended
+    if (!isTerminal && !force) {
+      return {
+        intelligenceId: existing?.intelligenceId || `ci_provisional_${session.voiceSessionId}`,
+        voiceSessionId: session.voiceSessionId,
+        appId: session.appId,
+        orgId: session.orgId || null,
+        ownerUserId: session.ownerUserId || null,
+        agentId: session.agentId || null,
+        campaignId: session.campaignId || null,
+        contactId: session.contactId || null,
+        finalized: false,
+        ...derived,
+      };
+    }
+
     const record = await intelligenceStore.upsertIntelligence(session.voiceSessionId, {
       appId: session.appId,
       orgId: session.orgId || null,
@@ -468,6 +489,7 @@ function createCallIntelligenceService(deps = {}) {
       agentId: session.agentId || null,
       campaignId: session.campaignId || null,
       contactId: session.contactId || null,
+      finalized: isTerminal,
       ...derived,
     });
 

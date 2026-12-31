@@ -165,31 +165,44 @@ function mountIntelligenceRoutes(router, deps = {}) {
   // --- Analytics ---
   router.get('/analytics', readAuth, async (req, res) => {
     try {
+      const dateFrom = typeof req.query.dateFrom === 'string' && req.query.dateFrom ? req.query.dateFrom : null;
+      const dateTo = typeof req.query.dateTo === 'string' && req.query.dateTo ? req.query.dateTo : null;
+      const agentId = typeof req.query.agentId === 'string' && req.query.agentId ? req.query.agentId : null;
+      const campaignId = typeof req.query.campaignId === 'string' && req.query.campaignId ? req.query.campaignId : null;
+      const provider = typeof req.query.provider === 'string' && req.query.provider ? req.query.provider : null;
       const filter = {
         appId: req.authContext.appId,
         orgId: req.authContext.orgId || null,
+        ...(dateFrom ? { dateFrom } : {}),
+        ...(dateTo ? { dateTo } : {}),
+        ...(agentId ? { agentId } : {}),
+        ...(campaignId ? { campaignId } : {}),
+        ...(provider && provider !== 'browser' ? { carrier: provider } : {}),
       };
       if (req.authContext.flow === 'user' && !req.authContext.isAdmin) {
         filter.ownerUserId = req.authContext.userId;
       }
-      const [sessionsRes, intelList, agents, campaignsRes] = await Promise.all([
-        sessionStore.listSessions(filter, { limit: 10000, offset: 0 }),
+      // Paginate through all matching sessions so historical filters are never truncated
+      const allSessions = [];
+      let offset = 0;
+      const pageSize = 2000;
+      while (true) {
+        const page = await sessionStore.listSessions(filter, { limit: pageSize, offset });
+        allSessions.push(...page.items);
+        if (allSessions.length >= page.total || page.items.length < pageSize) break;
+        offset += pageSize;
+      }
+      const [intelList, agents, campaignsRes] = await Promise.all([
         intelligenceService.intelligenceStore.listIntelligence(req.authContext),
         saasStore.listAgents(req.authContext),
         campaignStore.listCampaigns(req.authContext, { limit: 1000, offset: 0 }),
       ]);
       const data = computeAnalytics({
-        sessions: sessionsRes.items,
+        sessions: allSessions,
         intelligenceList: intelList,
         agents,
         campaigns: campaignsRes.items,
-        filters: {
-          dateFrom: typeof req.query.dateFrom === 'string' && req.query.dateFrom ? req.query.dateFrom : null,
-          dateTo: typeof req.query.dateTo === 'string' && req.query.dateTo ? req.query.dateTo : null,
-          agentId: typeof req.query.agentId === 'string' && req.query.agentId ? req.query.agentId : null,
-          campaignId: typeof req.query.campaignId === 'string' && req.query.campaignId ? req.query.campaignId : null,
-          provider: typeof req.query.provider === 'string' && req.query.provider ? req.query.provider : null,
-        },
+        filters: { dateFrom, dateTo, agentId, campaignId, provider },
       });
       res.json(data);
     } catch (err) {
