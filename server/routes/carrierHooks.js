@@ -42,6 +42,7 @@ module.exports = (router,deps) => {
           await store.updateSession(id,{carrierLeg,callStatus:'in-progress'});
           const turn=step==='answer' ? await engine.startSessionGreeting(args)
             : await engine.processTurn({...args,userText:req.body.Speech || ''});
+          if (turn.action==='hangup' && turn.outcome) await store.updateSession(id,{outcome:turn.outcome});
           const lang=xml(s.language || 'en-IN');
           const speak='<Speak language="'+lang+'">'+xml(turn.text ?? turn.reply)+'</Speak>';
           const url=xml(base+'/api/carriers/plivo/'+id+'/turn');
