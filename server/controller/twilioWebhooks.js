@@ -43,6 +43,7 @@ function createTwilioWebhookHandlers(deps = {}) {
   const saasStore = deps.saasStore || defaultSaasStore;
   const ttsService = deps.ttsService || defaultTtsService;
   const campaignWorker = deps.campaignWorker || null;
+  const intelligenceService = deps.intelligenceService || null;
   const engine =
     deps.conversationEngine ||
     createConversationEngine({ sessionStore, saasStore, ttsService });
@@ -247,6 +248,10 @@ function createTwilioWebhookHandlers(deps = {}) {
               failureReason: latest?.failureReason || ended.failureReason || null,
               carrierCost: latest?.carrierCost || null,
             }).catch(() => {});
+          }
+          if (intelligenceService) {
+            const latestForIntel = await sessionStore.getSession(session.voiceSessionId);
+            void intelligenceService.processSessionIntelligence(latestForIntel || ended).catch(() => {});
           }
         }
       } else if (['queued', 'initiated', 'ringing', 'in-progress'].includes(rawStatus)) {

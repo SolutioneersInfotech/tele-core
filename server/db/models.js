@@ -83,6 +83,7 @@ const agentSchema = new mongoose.Schema(
     llmProvider: { type: String, default: '' },
     variables: { type: mongoose.Schema.Types.Mixed, default: {} },
     knowledgeBase: [{ _id: false, title: String, text: String }],
+    extractionSchema: [{ _id: false, key: String, label: String, type: { type: String, default: 'string' }, description: String, required: { type: Boolean, default: false } }],
     revisions: { type: [mongoose.Schema.Types.Mixed], select: false, default: undefined },
     systemPrompt: { type: String, required: true },
     greeting: { type: String, default: 'Hello! How can I assist you today?' },
@@ -396,8 +397,121 @@ const CampaignRecipientModel =
   mongoose.models.CampaignRecipient || mongoose.model('CampaignRecipient', campaignRecipientSchema);
 const CampaignAttemptModel =
   mongoose.models.CampaignAttempt || mongoose.model('CampaignAttempt', campaignAttemptSchema);
+const callIntelligenceSchema = new mongoose.Schema(
+  {
+    intelligenceId: { type: String, required: true, unique: true, index: true },
+    voiceSessionId: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    ownerUserId: { type: String, default: null, index: true },
+    agentId: { type: String, default: null, index: true },
+    campaignId: { type: String, default: null, index: true },
+    contactId: { type: String, default: null, index: true },
+    summary: { type: String, default: '' },
+    intent: { type: String, default: null },
+    sentiment: {
+      type: String,
+      enum: ['positive', 'negative', 'neutral', 'mixed', 'unknown'],
+      default: 'unknown',
+    },
+    leadQualification: {
+      type: String,
+      enum: ['unqualified', 'marketing_qualified', 'sales_qualified', 'qualified', 'disqualified'],
+      default: 'unqualified',
+    },
+    interestLevel: {
+      type: String,
+      enum: ['high', 'medium', 'low', 'none', 'unknown'],
+      default: 'unknown',
+    },
+    objections: { type: [String], default: [] },
+    requestedCallback: { type: Boolean, default: false },
+    followUpDate: { type: Date, default: null },
+    followUpTimezone: { type: String, default: 'Asia/Kolkata' },
+    extractedFields: { type: mongoose.Schema.Types.Mixed, default: {} },
+    actionItems: { type: [String], default: [] },
+    disposition: {
+      type: String,
+      enum: [
+        'interested',
+        'not_interested',
+        'qualified',
+        'callback_requested',
+        'wrong_number',
+        'unreachable',
+        'do_not_call',
+        'inconclusive',
+      ],
+      default: 'inconclusive',
+      index: true,
+    },
+    manualDispositionOverride: { type: Boolean, default: false },
+    finalized: { type: Boolean, default: true },
+    confidence: { type: Number, default: null },
+    source: { type: String, default: 'reused_rolling_analysis' },
+    processedAt: { type: Date, default: Date.now },
+  },
+  {
+    timestamps: true,
+    collection: 'call_intelligence',
+  },
+);
+callIntelligenceSchema.index({ appId: 1, orgId: 1, disposition: 1, createdAt: -1 });
+
+const leadRecordSchema = new mongoose.Schema(
+  {
+    leadId: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    ownerUserId: { type: String, default: null, index: true },
+    contactId: { type: String, default: null, index: true },
+    phone: { type: String, required: true, index: true },
+    name: { type: String, default: 'Lead' },
+    email: { type: String, default: null },
+    company: { type: String, default: null },
+    qualificationStatus: {
+      type: String,
+      enum: ['new', 'interested', 'qualified', 'callback_requested', 'not_interested', 'do_not_call', 'converted', 'disqualified'],
+      default: 'new',
+      index: true,
+    },
+    disposition: { type: String, default: 'inconclusive' },
+    interestLevel: { type: String, default: 'unknown' },
+    sentiment: { type: String, default: 'unknown' },
+    lastSessionId: { type: String, default: null },
+    lastCampaignId: { type: String, default: null },
+    lastAgentId: { type: String, default: null },
+    lastSummary: { type: String, default: '' },
+    followUpDate: { type: Date, default: null, index: true },
+    followUpTimezone: { type: String, default: 'Asia/Kolkata' },
+    followUpCompleted: { type: Boolean, default: false },
+    notes: {
+      type: [
+        {
+          _id: false,
+          noteId: String,
+          text: String,
+          authorUserId: String,
+          createdAt: Date,
+        },
+      ],
+      default: [],
+    },
+    extractedFields: { type: mongoose.Schema.Types.Mixed, default: {} },
+  },
+  {
+    timestamps: true,
+    collection: 'leads',
+  },
+);
+leadRecordSchema.index({ appId: 1, orgId: 1, phone: 1 }, { unique: true });
+
 const SuppressionEntryModel =
   mongoose.models.SuppressionEntry || mongoose.model('SuppressionEntry', suppressionEntrySchema);
+const CallIntelligenceModel =
+  mongoose.models.CallIntelligence || mongoose.model('CallIntelligence', callIntelligenceSchema);
+const LeadRecordModel =
+  mongoose.models.LeadRecord || mongoose.model('LeadRecord', leadRecordSchema);
 
 module.exports = {
   VoiceSessionModel,
@@ -412,4 +526,6 @@ module.exports = {
   CampaignRecipientModel,
   CampaignAttemptModel,
   SuppressionEntryModel,
+  CallIntelligenceModel,
+  LeadRecordModel,
 };

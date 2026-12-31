@@ -66,6 +66,10 @@ module.exports = (router,deps) => {
             carrierCost: ended.carrierCost || carrierCost || null,
           }).catch(() => {});
         }
+        if (deps.intelligenceService) {
+          const latestForIntel = await store.getSession(id);
+          void deps.intelligenceService.processSessionIntelligence(latestForIntel || ended).catch(() => {});
+        }
       }
       if (ended?.justEnded && carrierLeg) {
         const row=await detail(c,carrierLeg).catch(()=>null);

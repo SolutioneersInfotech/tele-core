@@ -73,6 +73,8 @@ function createTeleCoreServer(deps = {}) {
     telephonyService: deps.telephonyService,
     campaignStore: deps.campaignStore,
     campaignWorker: deps.campaignWorker,
+    intelligenceStore: deps.intelligenceStore,
+    intelligenceService: deps.intelligenceService,
     vault: deps.vault,
     phoneProviders: deps.phoneProviders,
     conversationEngine,

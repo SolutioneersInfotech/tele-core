@@ -223,6 +223,13 @@ function createMongoSessionStore(models = {}) {
     if (filter.callStatus) query.callStatus = filter.callStatus;
     if (filter.direction) query.direction = filter.direction;
     if (filter.agentId) query.agentId = filter.agentId;
+    if (filter.campaignId) query.campaignId = filter.campaignId;
+    if (filter.carrier) query.carrier = filter.carrier;
+    if (filter.dateFrom || filter.dateTo) {
+      query.createdAt = {};
+      if (filter.dateFrom) query.createdAt.$gte = new Date(filter.dateFrom);
+      if (filter.dateTo) query.createdAt.$lte = new Date(filter.dateTo);
+    }
 
     const [docs, total] = await Promise.all([
       Sessions.find(query).sort({ createdAt: -1 }).skip(offset).limit(limit).lean(),
@@ -434,6 +441,10 @@ function createMemorySessionStore() {
         if (filter.callStatus && s.callStatus !== filter.callStatus) return false;
         if (filter.direction && s.direction !== filter.direction) return false;
         if (filter.agentId && s.agentId !== filter.agentId) return false;
+        if (filter.campaignId && s.campaignId !== filter.campaignId) return false;
+        if (filter.carrier && (s.carrier || 'browser') !== filter.carrier) return false;
+        if (filter.dateFrom && new Date(s.createdAt) < new Date(filter.dateFrom)) return false;
+        if (filter.dateTo && new Date(s.createdAt) > new Date(filter.dateTo)) return false;
         return true;
       })
       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));

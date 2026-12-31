@@ -15,6 +15,7 @@ const { defaultTtsService } = require('./tts/index');
 const { defaultTelephonyService } = require('./services/telephonyService');
 const { defaultCampaignStore } = require('./services/campaignStore');
 const { createCampaignWorker } = require('./services/campaignWorker');
+const { defaultIntelligenceStore, createCallIntelligenceService } = require('./services/callIntelligence');
 
 function createApp(deps = {}) {
   const authService = deps.authService || defaultAuthService;
@@ -23,6 +24,15 @@ function createApp(deps = {}) {
   const ttsService = deps.ttsService || defaultTtsService;
   const telephonyService = deps.telephonyService || defaultTelephonyService;
   const campaignStore = deps.campaignStore || defaultCampaignStore;
+  const intelligenceStore = deps.intelligenceStore || defaultIntelligenceStore;
+  const intelligenceService =
+    deps.intelligenceService ||
+    createCallIntelligenceService({
+      intelligenceStore,
+      saasStore,
+      campaignStore,
+      onEvent: deps.onEvent,
+    });
   const campaignWorker =
     deps.campaignWorker ||
     createCampaignWorker({
@@ -137,7 +147,7 @@ function createApp(deps = {}) {
 
   app.use(
     '/api/v1',
-    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, vault: deps.vault }),
+    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, vault: deps.vault }),
   );
   app.use(
     '/api',
@@ -147,11 +157,13 @@ function createApp(deps = {}) {
       saasStore,
       ttsService,
       campaignWorker,
+      intelligenceService,
       conversationEngine: deps.conversationEngine,
     }),
   );
 
   app.campaignWorker = campaignWorker;
+  app.intelligenceService = intelligenceService;
   return app;
 }
 

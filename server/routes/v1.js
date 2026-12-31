@@ -198,6 +198,16 @@ function createV1Router(deps = {}) {
   const vault = deps.phoneVault || deps.vault || require('../services/phoneVault').phoneVault;
   require('./phoneSetup').mountPhoneSetup(router, authService, vault);
 
+  const { mountIntelligenceRoutes } = require('./intelligence');
+  mountIntelligenceRoutes(router, {
+    authService,
+    sessionStore,
+    saasStore,
+    campaignStore: deps.campaignStore,
+    intelligenceService: deps.intelligenceService,
+    handleRouteError,
+  });
+
   // --- Health, Readiness, OpenAPI & Identity ---
   router.get('/health', (_req, res) => {
     const cfg = getAuthConfig();
@@ -1070,6 +1080,9 @@ function createV1Router(deps = {}) {
         const updated = await sessionStore.terminateSession(session.voiceSessionId);
         if (session.direction === 'outbound' && updated?.justEnded) {
           await saasStore.releaseCallSlot(session.appId, session.orgId, session.durationSeconds || 0);
+        }
+        if (updated?.justEnded && deps.intelligenceService) {
+          void deps.intelligenceService.processSessionIntelligence(updated).catch(() => {});
         }
         return res.json(formatSessionDto(updated));
       } catch (err) {
