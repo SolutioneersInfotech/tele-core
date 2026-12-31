@@ -22,6 +22,8 @@ const { defaultInboundStore, createInboundService } = require('./services/inboun
 const { defaultRecordingStore, createRecordingService } = require('./services/recordingService');
 const { defaultBillingStore, createBillingService } = require('./services/billingService');
 const { mountBillingWebhookRoute } = require('./routes/billing');
+const { createIntegrationService } = require('./services/integrationService');
+const { createWorkflowService } = require('./services/workflowService');
 
 function createApp(deps = {}) {
   const authService = deps.authService || defaultAuthService;
@@ -45,9 +47,30 @@ function createApp(deps = {}) {
     createBillingService({
       store: deps.billingStore || defaultBillingStore,
     });
+  const integrationService =
+    deps.integrationService ||
+    createIntegrationService({
+      store: deps.integrationStore,
+      saasStore,
+      intelligenceStore,
+    });
+  const workflowService =
+    deps.workflowService ||
+    createWorkflowService({
+      store: deps.workflowStore,
+      saasStore,
+      intelligenceStore,
+      integrationService,
+      webhookService,
+    });
   const emitEvent = (eventType, payload) => {
     if (deps.onEvent) deps.onEvent(eventType, payload);
     void webhookService.enqueueEvent(eventType, payload).catch(() => {});
+    if (payload?.appId) {
+      void workflowService
+        .dispatchEvent({ appId: payload.appId, orgId: payload.orgId || null }, eventType, payload)
+        .catch(() => {});
+    }
   };
   const intelligenceService =
     deps.intelligenceService ||
@@ -182,7 +205,7 @@ function createApp(deps = {}) {
     });
   app.use(
     '/api/v1',
-    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, inboundService, recordingService, billingService, onEvent: emitEvent, vault: deps.vault }),
+    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, inboundService, recordingService, billingService, integrationService, workflowService, onEvent: emitEvent, vault: deps.vault }),
   );
   app.use(
     '/api',
@@ -205,6 +228,7 @@ function createApp(deps = {}) {
   app.intelligenceService = intelligenceService;
   app.webhookService = webhookService;
   app.recordingService = recordingService;
+  app.workflowService = workflowService;
   return app;
 }
 

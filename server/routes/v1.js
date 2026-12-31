@@ -1263,6 +1263,20 @@ function createV1Router(deps = {}) {
     handleRouteError,
   });
 
+  const { mountIntegrationRoutes } = require('./integrations');
+  mountIntegrationRoutes(router, {
+    authService,
+    integrationService: deps.integrationService,
+    handleRouteError,
+  });
+
+  const { mountWorkflowRoutes } = require('./workflows');
+  mountWorkflowRoutes(router, {
+    authService,
+    workflowService: deps.workflowService,
+    handleRouteError,
+  });
+
   return router;
 }
 
