@@ -78,3 +78,48 @@ Automated CI never places live calls or paid provider requests. To run the gated
 ```bash
 LIVE_ACCEPTANCE_ENABLED=true LIVE_TEST_TO_NUMBER=+91XXXXXXXXXX node --test test/live.acceptance.test.js
 ```
+
+---
+
+## 5. Public Developer API Keys & Outbound Webhooks (TC-06)
+
+Any authorized external system (CRM, automation platform, or custom backend) can integrate with Tele-Core using either **OAuth 2.0 M2M tokens** (`https://auth.solutioneers.in/v1/m2m/token`) or **tenant-scoped Developer API Keys** (`X-API-Key: tc_live_...` or `Authorization: Bearer tc_live_...`).
+
+### Working Examples
+
+#### cURL
+```bash
+# List AI agents using a tenant API key
+curl -sS https://telecore.solutioneers.in/api/v1/agents \
+  -H "X-API-Key: $TELECORE_API_KEY"
+
+# Create a dry-run outbound campaign
+curl -sS -X POST https://telecore.solutioneers.in/api/v1/campaigns \
+  -H "X-API-Key: $TELECORE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Q2 Outreach","agentId":"ag_123","dryRun":true,"recipients":[{"name":"Riya","phone":"+919876543210","consentGranted":true}]}'
+```
+
+#### JavaScript (Node.js 22+)
+```js
+const BASE = 'https://telecore.solutioneers.in/api/v1';
+const headers = { 'X-API-Key': process.env.TELECORE_API_KEY, 'Content-Type': 'application/json' };
+
+const res = await fetch(`${BASE}/analytics`, { headers });
+const analytics = await res.json();
+console.log('Qualified leads:', analytics.summary.qualifiedLeads);
+```
+
+#### Python
+```python
+import os, requests
+
+base = "https://telecore.solutioneers.in/api/v1"
+headers = {"X-API-Key": os.environ["TELECORE_API_KEY"]}
+resp = requests.get(f"{base}/leads?qualificationStatus=qualified", headers=headers, timeout=10)
+resp.raise_for_status()
+print(resp.json()["items"])
+```
+
+### Verifying Outbound Webhook Signatures
+Every outbound webhook delivery includes `X-TeleCore-Event-Id`, `X-TeleCore-Event-Type`, `X-TeleCore-Timestamp`, and `X-TeleCore-Signature: t=<unix_ts>,v1=<hmac_sha256_hex>`. Verify using `HMAC-SHA256(secret, "${timestamp}.${rawBody}")` with constant-time comparison and a 5-minute replay tolerance.

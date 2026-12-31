@@ -16,6 +16,8 @@ const { defaultTelephonyService } = require('./services/telephonyService');
 const { defaultCampaignStore } = require('./services/campaignStore');
 const { createCampaignWorker } = require('./services/campaignWorker');
 const { defaultIntelligenceStore, createCallIntelligenceService } = require('./services/callIntelligence');
+const { defaultApiKeyService } = require('./services/apiKeyService');
+const { defaultWebhookService } = require('./services/webhookService');
 
 function createApp(deps = {}) {
   const authService = deps.authService || defaultAuthService;
@@ -25,13 +27,19 @@ function createApp(deps = {}) {
   const telephonyService = deps.telephonyService || defaultTelephonyService;
   const campaignStore = deps.campaignStore || defaultCampaignStore;
   const intelligenceStore = deps.intelligenceStore || defaultIntelligenceStore;
+  const apiKeyService = deps.apiKeyService || defaultApiKeyService;
+  const webhookService = deps.webhookService || defaultWebhookService;
+  const emitEvent = (eventType, payload) => {
+    if (deps.onEvent) deps.onEvent(eventType, payload);
+    void webhookService.enqueueEvent(eventType, payload).catch(() => {});
+  };
   const intelligenceService =
     deps.intelligenceService ||
     createCallIntelligenceService({
       intelligenceStore,
       saasStore,
       campaignStore,
-      onEvent: deps.onEvent,
+      onEvent: emitEvent,
     });
   const campaignWorker =
     deps.campaignWorker ||
@@ -42,7 +50,7 @@ function createApp(deps = {}) {
       telephonyService,
       vault: deps.vault,
       phoneProviders: deps.phoneProviders,
-      onEvent: deps.onEvent,
+      onEvent: emitEvent,
     });
   const app = express();
 
@@ -147,7 +155,7 @@ function createApp(deps = {}) {
 
   app.use(
     '/api/v1',
-    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, vault: deps.vault }),
+    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, vault: deps.vault }),
   );
   app.use(
     '/api',
@@ -164,6 +172,7 @@ function createApp(deps = {}) {
 
   app.campaignWorker = campaignWorker;
   app.intelligenceService = intelligenceService;
+  app.webhookService = webhookService;
   return app;
 }
 

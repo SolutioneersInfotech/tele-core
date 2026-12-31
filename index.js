@@ -75,6 +75,8 @@ function createTeleCoreServer(deps = {}) {
     campaignWorker: deps.campaignWorker,
     intelligenceStore: deps.intelligenceStore,
     intelligenceService: deps.intelligenceService,
+    apiKeyService: deps.apiKeyService,
+    webhookService: deps.webhookService,
     vault: deps.vault,
     phoneProviders: deps.phoneProviders,
     conversationEngine,
@@ -267,7 +269,7 @@ ${reply}
     });
   });
 
-  return { app, server, wss, sessionStore, authService, campaignWorker: app.campaignWorker };
+  return { app, server, wss, sessionStore, authService, campaignWorker: app.campaignWorker, webhookService: app.webhookService };
 }
 
 if (require.main === module) {
@@ -276,9 +278,12 @@ if (require.main === module) {
       if (connected) {
         console.log('🗄️ MongoDB connected for durable session & idempotency storage');
       }
-      const { server, campaignWorker } = createTeleCoreServer();
+      const { server, campaignWorker, webhookService } = createTeleCoreServer();
       if (process.env.CAMPAIGN_WORKER_ENABLED !== 'false') {
         campaignWorker.start();
+      }
+      if (process.env.WEBHOOK_WORKER_ENABLED !== 'false') {
+        webhookService.start();
       }
       server.listen(PORT, '0.0.0.0', () => {
         const RAILWAY_STATIC_URL = process.env.RAILWAY_STATIC_URL;
