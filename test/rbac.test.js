@@ -145,6 +145,24 @@ test('TC-11: 8 RBAC roles, invitations, last-owner protection, ownership transfe
   assert.equal(viewerWriteDenied.status, 403);
   assert.equal(viewerWriteDenied.json.code, 'insufficient_org_permission');
 
+  // Product route RBAC enforcement: viewer cannot create agents
+  const viewerAgentDenied = await api('/api/v1/agents', {
+    method: 'POST',
+    token: viewerToken,
+    body: { name: 'Blocked Agent', systemPrompt: 'Blocked' },
+  });
+  assert.equal(viewerAgentDenied.status, 403);
+  assert.equal(viewerAgentDenied.json.code, 'insufficient_org_permission');
+
+  // Self-transfer ownership must be rejected
+  const selfTransfer = await api('/api/v1/org/transfer-ownership', {
+    method: 'POST',
+    token: ownerToken,
+    body: { targetMemberId: ownerMemberId },
+  });
+  assert.equal(selfTransfer.status, 400);
+  assert.equal(selfTransfer.json.code, 'cannot_transfer_to_self');
+
   // 4. Transfer ownership to second member -> previous owner becomes administrator
   const transferRes = await api('/api/v1/org/transfer-ownership', {
     method: 'POST',

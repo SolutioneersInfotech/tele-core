@@ -410,6 +410,10 @@ function createIntegrationService(deps = {}) {
         }
         const existing = byPhone.get(phone);
         if (existing) {
+          // Monotonic safety: always propagate incoming opt-out regardless of sourceOfTruth
+          if (ext.optedOut === true && existing.optedOut !== true && !dryRun) {
+            await saasStore.updateContact(existing.contactId, authContext, { optedOut: true });
+          }
           if (conn.sourceOfTruth === 'telecore') {
             conflictCount += 1;
             skippedCount += 1;
@@ -442,6 +446,13 @@ function createIntegrationService(deps = {}) {
     }
 
     if (direction === 'export' || direction === 'bidirectional') {
+      if (!dryRun && typeof deps.providerTransport !== 'function') {
+        throw new AuthPolicyError(
+          501,
+          'provider_transport_not_configured',
+          'Live external CRM export requires a configured provider transport; use dryRun: true to preview export payloads.',
+        );
+      }
       const leadsResult = intelligenceStore ? await intelligenceStore.listLeads(authContext, { limit: 100 }) : { items: [] };
       const leads = leadsResult.items || [];
       for (const lead of leads) {
@@ -463,6 +474,9 @@ function createIntegrationService(deps = {}) {
           telecoreLeadId: lead.leadId,
         });
         exportedCount += 1;
+      }
+      if (!dryRun && typeof deps.providerTransport === 'function') {
+        await deps.providerTransport({ connection: conn, direction: 'export', records: exportedPayload });
       }
     }
 
@@ -539,7 +553,17 @@ function createIntegrationService(deps = {}) {
       }
     }
 
-    const liveAllowed = process.env.INTEGRATIONS_LIVE_SEND_ENABLED === 'true' && !dryRun;
+    const liveRequested = process.env.INTEGRATIONS_LIVE_SEND_ENABLED === 'true' && !dryRun;
+    if (liveRequested) {
+      if (typeof deps.channelTransport !== 'function') {
+        throw new AuthPolicyError(
+          501,
+          'live_channel_dispatch_not_configured',
+          'Live external email/WhatsApp dispatch transport is not configured in this environment; run with dryRun: true or disable INTEGRATIONS_LIVE_SEND_ENABLED.',
+        );
+      }
+      await deps.channelTransport({ connection: conn, channel, recipient, subject: renderedSubject, body: renderedBody });
+    }
     return {
       dispatchId: `msg_${crypto.randomUUID()}`,
       channel,
@@ -547,8 +571,8 @@ function createIntegrationService(deps = {}) {
       recipient,
       subject: renderedSubject,
       bodyPreview: renderedBody.slice(0, 200),
-      simulated: !liveAllowed,
-      status: liveAllowed ? 'queued_live' : 'simulated_sandbox',
+      simulated: !liveRequested,
+      status: liveRequested ? 'dispatched_live' : 'simulated_sandbox',
       consentVerified: true,
     };
   }

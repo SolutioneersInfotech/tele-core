@@ -188,8 +188,56 @@ function handleRouteError(res, err, fallbackMessage) {
   return res.status(500).json({ code: 'internal_error', message: fallbackMessage });
 }
 
+function resolveRbacDomain(reqPath) {
+  const p = String(reqPath || '');
+  if (p.startsWith('/agents')) return 'agents';
+  if (p.startsWith('/contacts')) return 'contacts';
+  if (p.startsWith('/campaigns')) return 'campaigns';
+  if (p.startsWith('/inbound')) return 'inbound';
+  if (p.startsWith('/leads')) return 'leads';
+  if (p.startsWith('/analytics')) return 'analytics';
+  if (p.startsWith('/billing')) return 'billing';
+  if (p.startsWith('/integrations')) return 'integrations';
+  if (p.startsWith('/workflows')) return 'automations';
+  if (p.startsWith('/webhooks')) return 'webhooks';
+  if (p.startsWith('/api-keys')) return 'api_keys';
+  if (p.startsWith('/recordings')) return 'recordings';
+  return null;
+}
+
 function createV1Router(deps = {}) {
-  const authService = deps.authService || defaultAuthService;
+  const rawAuthService = deps.authService || defaultAuthService;
+  const rbacService = deps.rbacService || null;
+  const authService = rbacService
+    ? {
+        ...rawAuthService,
+        authenticate: (opts) => {
+          const base = rawAuthService.authenticate(opts);
+          return (req, res, next) =>
+            base(req, res, async (err) => {
+              if (err) return next(err);
+              if (req.authContext?.flow !== 'user') return next();
+              try {
+                const access = await rbacService.getEffectiveAccess(req.authContext);
+                if (access.status !== 'active') {
+                  return res.status(403).json({ code: 'member_suspended', message: 'Organization membership is suspended or removed.' });
+                }
+                const domain = resolveRbacDomain(req.path);
+                if (domain && access.explicitMember) {
+                  const mode = ['GET', 'HEAD', 'OPTIONS'].includes(req.method) ? 'read' : 'write';
+                  const needed = `${domain}:${mode}`;
+                  if (!access.permissions.includes(needed)) {
+                    return res.status(403).json({ code: 'insufficient_org_permission', message: `Missing required permission: ${needed}` });
+                  }
+                }
+                return next();
+              } catch (rbacErr) {
+                return next(rbacErr);
+              }
+            });
+        },
+      }
+    : rawAuthService;
   const sessionStore = deps.sessionStore || defaultSessionStore;
   const saasStore = deps.saasStore || defaultSaasStore;
   const ttsService = deps.ttsService || defaultTtsService;
