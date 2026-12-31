@@ -310,6 +310,9 @@ function createV1Router(deps = {}) {
           saasStore.listTemplates(req.authContext),
         ]);
 
+        const savedPhones = req.authContext.flow === 'user' && vault.accounts
+          ? await vault.accounts(req.authContext).catch(() => []) : [];
+        const connected = [...new Set([...savedPhones.map(a => a.provider), ...(isTwilioConfigured() ? ['twilio'] : [])])];
         const { totalCalls: total = 0, completedCalls = 0, failedCalls = 0, activeCalls = 0, seconds = 0 } = counts;
         const successRate = total ? Number(((completedCalls / total) * 100).toFixed(1)) : 0;
         const avgDurationSeconds = total ? Math.round(seconds / total) : 0;
@@ -330,7 +333,7 @@ function createV1Router(deps = {}) {
           recentCalls: items.slice(0, 10).map(formatSessionDto),
           providers: {
             ...getProviderStatuses(ttsService),
-            telephony: { twilioConfigured: vault.describe(await vault.resolve(req.authContext).catch(() => null)).configured },
+            telephony: { twilioConfigured: connected.includes('twilio'), connected },
           },
         });
       } catch (err) {
