@@ -198,6 +198,14 @@ function createV1Router(deps = {}) {
   const vault = deps.phoneVault || deps.vault || require('../services/phoneVault').phoneVault;
   require('./phoneSetup').mountPhoneSetup(router, authService, vault);
 
+  const { mountRecordingRoutes } = require('./recordings');
+  mountRecordingRoutes(router, {
+    authService,
+    sessionStore,
+    recordingService: deps.recordingService,
+    handleRouteError,
+  });
+
   const { mountIntelligenceRoutes } = require('./intelligence');
   mountIntelligenceRoutes(router, {
     authService,
