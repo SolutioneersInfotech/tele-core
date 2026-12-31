@@ -7,6 +7,7 @@ function relayConnection(ws, session, accountSid, engine, saasStore, sessionStor
   let ready = false;
   let stopped = false;
   let version = 0;
+  let inFlight;
   let input;
   let pending = 0;
   let chain = Promise.resolve();
@@ -23,6 +24,7 @@ function relayConnection(ws, session, accountSid, engine, saasStore, sessionStor
   const startTimer = setTimeout(() => ws.close(1008, 'Setup timeout'), 10000);
   const timer = setTimeout(() => ws.close(), (session.maxDurationSeconds || 600) * 1000);
   ws.once('close', () => {
+    inFlight?.abort();
     stopped = true;
     clearTimeout(startTimer);
     clearTimeout(timer);
@@ -52,7 +54,9 @@ function relayConnection(ws, session, accountSid, engine, saasStore, sessionStor
       return;
     }
     if (msg.type !== 'prompt' || msg.last !== true || typeof msg.voicePrompt !== 'string') return;
-    const result = await engine.processTurn({ ...input, userText: msg.voicePrompt.slice(0, 1500) });
+    inFlight = new AbortController();
+    if (turn !== version) inFlight.abort();
+    const result = await engine.processTurn({ ...input, signal: inFlight.signal, userText: msg.voicePrompt.slice(0, 1500) });
     if (stopped || ws.readyState !== 1 || (turn !== version && result.action !== 'hangup')) return;
     ws.send(JSON.stringify({ type: 'text', token: result.reply, last: true, interruptible: result.action !== 'hangup' }));
     if (result.action !== 'hangup') scheduleSilence(result.reply);
@@ -69,7 +73,7 @@ function relayConnection(ws, session, accountSid, engine, saasStore, sessionStor
     let msg;
     try { msg = JSON.parse(raw); } catch { return ws.close(1007, 'Invalid JSON'); }
     if (!msg || typeof msg.type !== 'string') return ws.close(1007);
-    if (msg.type === 'interrupt') { version++; scheduleSilence(); return; }
+    if (msg.type === 'interrupt') { version++; inFlight?.abort(); scheduleSilence(); return; }
     if (msg.type === 'error') return ws.close(1011);
     if (msg.type === 'prompt' && !msg.last) { scheduleSilence(); return; }
     enqueue(msg);
@@ -77,6 +81,7 @@ function relayConnection(ws, session, accountSid, engine, saasStore, sessionStor
 
   function enqueue(msg) {
     if (msg.type === 'prompt') clearTimeout(idle);
+    if (msg.type === 'prompt') inFlight?.abort();
     const turn = msg.type === 'prompt' ? ++version : version;
     pending++;
     chain = chain.then(() => handle(msg, turn)).catch(() => ws.close(1011)).finally(() => { pending--; });
