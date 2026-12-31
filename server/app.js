@@ -20,6 +20,8 @@ const { defaultApiKeyService } = require('./services/apiKeyService');
 const { defaultWebhookService } = require('./services/webhookService');
 const { defaultInboundStore, createInboundService } = require('./services/inboundService');
 const { defaultRecordingStore, createRecordingService } = require('./services/recordingService');
+const { defaultBillingStore, createBillingService } = require('./services/billingService');
+const { mountBillingWebhookRoute } = require('./routes/billing');
 
 function createApp(deps = {}) {
   const authService = deps.authService || defaultAuthService;
@@ -37,6 +39,11 @@ function createApp(deps = {}) {
     createRecordingService({
       store: deps.recordingStore || defaultRecordingStore,
       storage: deps.recordingStorage,
+    });
+  const billingService =
+    deps.billingService ||
+    createBillingService({
+      store: deps.billingStore || defaultBillingStore,
     });
   const emitEvent = (eventType, payload) => {
     if (deps.onEvent) deps.onEvent(eventType, payload);
@@ -62,6 +69,8 @@ function createApp(deps = {}) {
       onEvent: emitEvent,
     });
   const app = express();
+  // Mount raw-body Razorpay webhook route BEFORE express.json() so raw payload bytes are preserved for HMAC verification
+  mountBillingWebhookRoute(app, { billingService });
 
   const allowedOrigins = new Set(getAuthConfig().corsAllowedOrigins);
 
@@ -173,7 +182,7 @@ function createApp(deps = {}) {
     });
   app.use(
     '/api/v1',
-    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, inboundService, recordingService, onEvent: emitEvent, vault: deps.vault }),
+    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, inboundService, recordingService, billingService, onEvent: emitEvent, vault: deps.vault }),
   );
   app.use(
     '/api',

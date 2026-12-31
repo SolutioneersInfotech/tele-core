@@ -82,6 +82,8 @@ function createTeleCoreServer(deps = {}) {
     recordingStore: deps.recordingStore,
     recordingStorage: deps.recordingStorage,
     recordingService: deps.recordingService,
+    billingStore: deps.billingStore,
+    billingService: deps.billingService,
     vault: deps.vault,
     phoneProviders: deps.phoneProviders,
     conversationEngine,

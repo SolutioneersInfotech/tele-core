@@ -1246,6 +1246,13 @@ function createV1Router(deps = {}) {
     handleRouteError,
   });
 
+  const { mountBillingV1Routes } = require('./billing');
+  mountBillingV1Routes(router, {
+    authService,
+    billingService: deps.billingService,
+    handleRouteError,
+  });
+
   return router;
 }
 
