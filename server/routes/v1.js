@@ -1197,6 +1197,14 @@ function createV1Router(deps = {}) {
     handleRouteError,
   });
 
+  const { mountDeveloperRoutes } = require('./developer');
+  mountDeveloperRoutes(router, {
+    authService,
+    apiKeyService: deps.apiKeyService,
+    webhookService: deps.webhookService,
+    handleRouteError,
+  });
+
   return router;
 }
 

@@ -154,8 +154,26 @@ function createAuthService(overrides = {}) {
 
   function authenticate(options = {}) {
     return async (req, res, next) => {
-      const token = extractBearerToken(req.headers.authorization);
-      if (!token) {
+      const apiKeyHeader = typeof req.headers['x-api-key'] === 'string' ? req.headers['x-api-key'].trim() : null;
+      const bearer = extractBearerToken(req.headers.authorization);
+      const rawApiKey = apiKeyHeader || (bearer && bearer.startsWith('tc_live_') ? bearer : null);
+
+      if (rawApiKey) {
+        try {
+          const apiKeySvc = overrides.apiKeyService || require('../services/apiKeyService').defaultApiKeyService;
+          const { claims, authContext } = await apiKeySvc.verifyApiKey(rawApiKey, options);
+          req.auth = claims;
+          req.authContext = authContext;
+          return next();
+        } catch (err) {
+          if (err instanceof AuthPolicyError) {
+            return res.status(err.status).json({ code: err.code, message: err.message });
+          }
+          return res.status(401).json({ code: 'invalid_api_key', message: 'Invalid or expired API key' });
+        }
+      }
+
+      if (!bearer) {
         return res.status(401).json({
           code: 'unauthorized',
           message: 'Missing or malformed Bearer token',
@@ -163,7 +181,7 @@ function createAuthService(overrides = {}) {
       }
 
       try {
-        const { claims, authContext } = await verifyAndBuildContext(token, options);
+        const { claims, authContext } = await verifyAndBuildContext(bearer, options);
         req.auth = claims;
         req.authContext = authContext;
         return next();

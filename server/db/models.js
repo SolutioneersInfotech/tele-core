@@ -508,10 +508,106 @@ leadRecordSchema.index({ appId: 1, orgId: 1, phone: 1 }, { unique: true });
 
 const SuppressionEntryModel =
   mongoose.models.SuppressionEntry || mongoose.model('SuppressionEntry', suppressionEntrySchema);
+const apiKeySchema = new mongoose.Schema(
+  {
+    keyId: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    ownerUserId: { type: String, default: null, index: true },
+    name: { type: String, required: true },
+    prefix: { type: String, required: true },
+    keyHash: { type: String, required: true, unique: true, index: true },
+    scopes: { type: [String], default: ['telecore:calls.read'] },
+    rateLimitPerMinute: { type: Number, default: 120 },
+    expiresAt: { type: Date, default: null },
+    revokedAt: { type: Date, default: null },
+    lastUsedAt: { type: Date, default: null },
+    rotatedFromKeyId: { type: String, default: null },
+    auditLog: {
+      type: [
+        {
+          _id: false,
+          action: String,
+          actorUserId: String,
+          detail: String,
+          at: Date,
+        },
+      ],
+      default: [],
+    },
+  },
+  {
+    timestamps: true,
+    collection: 'api_keys',
+  },
+);
+apiKeySchema.index({ appId: 1, orgId: 1, createdAt: -1 });
+
+const webhookEndpointSchema = new mongoose.Schema(
+  {
+    webhookId: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    ownerUserId: { type: String, default: null, index: true },
+    name: { type: String, required: true },
+    url: { type: String, required: true },
+    events: { type: [String], default: [] },
+    secretBox: { type: String, required: true },
+    previousSecretBox: { type: String, default: null },
+    previousSecretExpiresAt: { type: Date, default: null },
+    enabled: { type: Boolean, default: true, index: true },
+    lastDeliveredAt: { type: Date, default: null },
+    lastError: { type: String, default: null },
+  },
+  {
+    timestamps: true,
+    collection: 'webhook_endpoints',
+  },
+);
+webhookEndpointSchema.index({ appId: 1, orgId: 1, enabled: 1 });
+
+const webhookDeliverySchema = new mongoose.Schema(
+  {
+    deliveryId: { type: String, required: true, unique: true, index: true },
+    eventId: { type: String, required: true, index: true },
+    webhookId: { type: String, required: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null },
+    eventType: { type: String, required: true },
+    payload: { type: mongoose.Schema.Types.Mixed, default: {} },
+    status: {
+      type: String,
+      enum: ['pending', 'delivered', 'retrying', 'dead_letter'],
+      default: 'pending',
+      index: true,
+    },
+    attempts: { type: Number, default: 0 },
+    maxAttempts: { type: Number, default: 5 },
+    nextAttemptAt: { type: Date, default: Date.now, index: true },
+    responseStatus: { type: Number, default: null },
+    responseSnippet: { type: String, default: null },
+    lastError: { type: String, default: null },
+    deliveredAt: { type: Date, default: null },
+    isSynthetic: { type: Boolean, default: false },
+  },
+  {
+    timestamps: true,
+    collection: 'webhook_deliveries',
+  },
+);
+webhookDeliverySchema.index({ status: 1, nextAttemptAt: 1 });
+webhookDeliverySchema.index({ webhookId: 1, createdAt: -1 });
+
 const CallIntelligenceModel =
   mongoose.models.CallIntelligence || mongoose.model('CallIntelligence', callIntelligenceSchema);
 const LeadRecordModel =
   mongoose.models.LeadRecord || mongoose.model('LeadRecord', leadRecordSchema);
+const ApiKeyModel =
+  mongoose.models.ApiKey || mongoose.model('ApiKey', apiKeySchema);
+const WebhookEndpointModel =
+  mongoose.models.WebhookEndpoint || mongoose.model('WebhookEndpoint', webhookEndpointSchema);
+const WebhookDeliveryModel =
+  mongoose.models.WebhookDelivery || mongoose.model('WebhookDelivery', webhookDeliverySchema);
 
 module.exports = {
   VoiceSessionModel,
@@ -528,4 +624,7 @@ module.exports = {
   SuppressionEntryModel,
   CallIntelligenceModel,
   LeadRecordModel,
+  ApiKeyModel,
+  WebhookEndpointModel,
+  WebhookDeliveryModel,
 };

@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Tele-Core Standalone SaaS Voice & Messaging API",
-    "version": "1.1.0",
-    "description": "Tenant-isolated AI voice-agent SaaS API for outbound lead qualification, appointment reminders, customer follow-ups, and third-party M2M voice sessions."
+    "version": "1.2.0",
+    "description": "Tenant-isolated AI voice-agent SaaS API covering agents, contacts, templates, calls, campaigns, sessions, transcripts, post-call intelligence, leads, analytics, provider readiness, developer API keys, and signed outbound webhooks."
   },
   "servers": [
     {
@@ -17,6 +17,12 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "at+jwt"
+      },
+      "ApiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key",
+        "description": "Tenant-scoped developer API key (tc_live_...)"
       }
     },
     "schemas": {
@@ -255,7 +261,115 @@
       }
     },
     "/messages": {
-      "post": { "summary": "Dispatch outbound telephony/voice message", "security": [{ "BearerAuth": [] }], "responses": { "202": { "description": "Accepted" } } }
+      "post": { "summary": "Dispatch outbound telephony/voice message", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "202": { "description": "Accepted" } } }
+    },
+    "/contacts/import/preview": {
+      "post": { "summary": "Preview CSV/XLSX contact import with normalization & duplicate detection", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Import preview" } } }
+    },
+    "/contacts/import/commit": {
+      "post": { "summary": "Commit validated contact import batch", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "201": { "description": "Contacts created" } } }
+    },
+    "/suppressions": {
+      "get": { "summary": "List tenant suppression / Do Not Call entries", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Suppression entries" } } },
+      "post": { "summary": "Add phone number to suppression list", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "201": { "description": "Suppression created" } } }
+    },
+    "/campaigns": {
+      "get": { "summary": "List outbound campaigns", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Paginated campaigns" } } },
+      "post": { "summary": "Create outbound campaign (draft/dry-run/scheduled)", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "201": { "description": "Campaign created" } } }
+    },
+    "/campaigns/{campaignId}": {
+      "get": { "summary": "Get campaign details and preflight checklist", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Campaign details" } } },
+      "put": { "summary": "Update draft/paused/scheduled campaign", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Updated" } } },
+      "delete": { "summary": "Delete non-running campaign", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "204": { "description": "Deleted" } } }
+    },
+    "/campaigns/{campaignId}/preflight": {
+      "get": { "summary": "Evaluate campaign preflight readiness and estimated cost", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Preflight result" } } }
+    },
+    "/campaigns/{campaignId}/start": {
+      "post": { "summary": "Start or schedule campaign", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Started or scheduled" } } }
+    },
+    "/campaigns/{campaignId}/pause": {
+      "post": { "summary": "Pause running or scheduled campaign", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Paused" } } }
+    },
+    "/campaigns/{campaignId}/resume": {
+      "post": { "summary": "Resume paused campaign", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Resumed" } } }
+    },
+    "/campaigns/{campaignId}/cancel": {
+      "post": { "summary": "Cancel campaign and remaining queued recipients", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Cancelled" } } }
+    },
+    "/campaigns/{campaignId}/duplicate": {
+      "post": { "summary": "Duplicate campaign as new draft", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "201": { "description": "Duplicated" } } }
+    },
+    "/campaigns/{campaignId}/recipients": {
+      "get": { "summary": "List campaign recipient outcomes", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Recipients" } } }
+    },
+    "/campaigns/{campaignId}/recipients/{recipientId}/reconcile": {
+      "post": { "summary": "Manually reconcile an ambiguous provider submission", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Reconciled" } } }
+    },
+    "/campaigns/{campaignId}/export.csv": {
+      "get": { "summary": "Export campaign recipient results as CSV", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "CSV file" } } }
+    },
+    "/sessions/{sessionId}/intelligence": {
+      "get": { "summary": "Get structured post-call intelligence", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Call intelligence" } } },
+      "put": { "summary": "Update disposition, follow-up, or summary manually", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Updated intelligence" } } }
+    },
+    "/sessions/export.csv": {
+      "get": { "summary": "Export call history and intelligence as CSV", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "CSV file" } } }
+    },
+    "/analytics": {
+      "get": { "summary": "Get multi-dimensional call, conversion, sentiment, and cost analytics", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Analytics summary" } } }
+    },
+    "/leads": {
+      "get": { "summary": "List and search leads", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Paginated leads" } } }
+    },
+    "/leads/{leadId}": {
+      "get": { "summary": "Get lead details and call interaction history", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Lead details" } } },
+      "put": { "summary": "Update lead qualification, disposition, or follow-up", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Updated lead" } } }
+    },
+    "/leads/{leadId}/notes": {
+      "post": { "summary": "Append note to lead", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "201": { "description": "Note added" } } }
+    },
+    "/follow-ups": {
+      "get": { "summary": "List pending callback reminders and follow-ups", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Follow-ups" } } }
+    },
+    "/telephony/accounts": {
+      "post": { "summary": "List saved telephony accounts", "security": [{ "BearerAuth": [] }], "responses": { "200": { "description": "Saved accounts" } } }
+    },
+    "/telephony/check": {
+      "post": { "summary": "Verify telephony provider and callback readiness", "security": [{ "BearerAuth": [] }], "responses": { "200": { "description": "Readiness status" } } }
+    },
+    "/api-keys": {
+      "get": { "summary": "List tenant developer API keys (metadata only)", "security": [{ "BearerAuth": [] }], "responses": { "200": { "description": "API keys" } } },
+      "post": { "summary": "Create tenant developer API key (one-time secret)", "security": [{ "BearerAuth": [] }], "responses": { "201": { "description": "API key created" } } }
+    },
+    "/api-keys/{keyId}/rotate": {
+      "post": { "summary": "Rotate API key and revoke previous key", "security": [{ "BearerAuth": [] }], "responses": { "201": { "description": "Rotated key" } } }
+    },
+    "/api-keys/{keyId}": {
+      "delete": { "summary": "Revoke API key", "security": [{ "BearerAuth": [] }], "responses": { "200": { "description": "Revoked" } } }
+    },
+    "/webhooks": {
+      "get": { "summary": "List outbound webhook endpoints", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Webhooks" } } },
+      "post": { "summary": "Create SSRF-protected outbound webhook endpoint", "security": [{ "BearerAuth": [] }], "responses": { "201": { "description": "Webhook created" } } }
+    },
+    "/webhooks/events": {
+      "get": { "summary": "List supported webhook event types", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Event catalog" } } }
+    },
+    "/webhooks/{webhookId}": {
+      "put": { "summary": "Update webhook endpoint", "security": [{ "BearerAuth": [] }], "responses": { "200": { "description": "Updated" } } },
+      "delete": { "summary": "Delete webhook endpoint", "security": [{ "BearerAuth": [] }], "responses": { "204": { "description": "Deleted" } } }
+    },
+    "/webhooks/{webhookId}/rotate-secret": {
+      "post": { "summary": "Rotate webhook signing secret with 24h grace window", "security": [{ "BearerAuth": [] }], "responses": { "200": { "description": "Rotated" } } }
+    },
+    "/webhooks/{webhookId}/test": {
+      "post": { "summary": "Dispatch synthetic signed test webhook", "security": [{ "BearerAuth": [] }], "responses": { "200": { "description": "Delivery result" } } }
+    },
+    "/webhooks/{webhookId}/deliveries": {
+      "get": { "summary": "List webhook delivery history and dead-letters", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Deliveries" } } }
+    },
+    "/webhooks/deliveries/{deliveryId}/replay": {
+      "post": { "summary": "Manually replay a webhook delivery", "security": [{ "BearerAuth": [] }], "responses": { "200": { "description": "Replayed" } } }
     }
   }
 }
