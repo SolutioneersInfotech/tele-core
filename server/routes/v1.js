@@ -189,7 +189,7 @@ function handleRouteError(res, err, fallbackMessage) {
 }
 
 function resolveRbacDomain(reqPath) {
-  const p = String(reqPath || '');
+  const p = String(reqPath || '').toLowerCase();
   if (p.startsWith('/agents')) return 'agents';
   if (p.startsWith('/contacts')) return 'contacts';
   if (p.startsWith('/campaigns')) return 'campaigns';
