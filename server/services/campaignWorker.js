@@ -394,7 +394,7 @@ function createCampaignWorker(deps = {}) {
         ['ETIMEDOUT', 'ECONNRESET', 'UND_ERR_HEADERS_TIMEOUT', 'AbortError'].includes(dialErr?.code || dialErr?.name);
 
       if (isAmbiguous) {
-        await campaignStore.releaseCampaignConcurrency?.(campaign.campaignId);
+        // Retain concurrency reservation until terminal callback or explicit manual reconciliation
         await campaignStore.updateAttempt(attempt.attemptId, {
           status: 'ambiguous',
           voiceSessionId: session.voiceSessionId,
@@ -485,6 +485,7 @@ function createCampaignWorker(deps = {}) {
       nextAttemptAt = new Date(Date.now() + Number(retryPolicy.retryDelaySeconds || 300) * 1000).toISOString();
     }
 
+    const wasHoldingSlot = recipient.status === 'calling' || recipient.status === 'ambiguous';
     await campaignStore.updateRecipient(recipient.recipientId, {
       status: nextStatus,
       lastCallStatus: callStatus,
@@ -502,7 +503,9 @@ function createCampaignWorker(deps = {}) {
       leaseExpiresAt: null,
     });
 
-    await campaignStore.releaseCampaignConcurrency?.(campaign.campaignId);
+    if (wasHoldingSlot) {
+      await campaignStore.releaseCampaignConcurrency?.(campaign.campaignId);
+    }
     const refreshed = await campaignStore.refreshCampaignMetrics(campaign.campaignId);
     await maybeCompleteCampaign(refreshed);
     return refreshed;
@@ -533,10 +536,11 @@ function createCampaignWorker(deps = {}) {
     if (running) return { skipped: true };
     running = true;
     try {
-      // 1. Crash recovery: reclaim expired leases (marking uncertain in-flight calls ambiguous)
+      // 1. Crash recovery: reclaim expired leases (marking uncertain in-flight calls ambiguous) & reconcile persisted concurrency
       const reclaimed = await campaignStore.reclaimExpiredLeases(now);
       for (const r of reclaimed) {
         await campaignStore.refreshCampaignMetrics(r.campaignId);
+        await campaignStore.syncCampaignConcurrency?.(r.campaignId);
       }
 
       // 2. Promote due scheduled campaigns

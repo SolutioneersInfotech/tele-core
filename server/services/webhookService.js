@@ -148,7 +148,11 @@ function postToPinnedAddress(urlStr, { address, family, headers, body, timeoutMs
           'Content-Length': Buffer.byteLength(body),
         },
         servername: parsed.protocol === 'https:' ? parsed.hostname : undefined,
-        lookup: (_hostname, _opts, cb) => cb(null, address, family),
+        lookup: (_hostname, opts, cb) => {
+          if (typeof opts === 'function') return opts(null, address, family);
+          if (opts && opts.all) return cb(null, [{ address, family }]);
+          return cb(null, address, family);
+        },
       },
       (res) => {
         if (res.statusCode >= 300 && res.statusCode < 400) {

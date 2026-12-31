@@ -726,6 +726,7 @@ function mountCampaignRoutes(router, deps = {}) {
           await saasStore.releaseCallSlot(campaign.appId, campaign.orgId, 0, resolution !== 'completed');
         }
       }
+      await campaignStore.releaseCampaignConcurrency?.(campaign.campaignId);
       await campaignStore.refreshCampaignMetrics(campaign.campaignId);
       res.json(updatedRec);
     } catch (err) {
