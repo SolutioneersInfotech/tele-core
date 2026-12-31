@@ -741,8 +741,121 @@ const InboundNumberModel =
   mongoose.models.InboundNumber || mongoose.model('InboundNumber', inboundNumberSchema);
 const RecordingSettingsModel =
   mongoose.models.RecordingSettings || mongoose.model('RecordingSettings', recordingSettingsSchema);
+const subscriptionSchema = new mongoose.Schema(
+  {
+    subscriptionId: { type: String, required: true, unique: true, index: true },
+    scopeKey: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    ownerUserId: { type: String, default: null },
+    planId: { type: String, enum: ['free_sandbox', 'starter', 'professional', 'business', 'enterprise'], default: 'free_sandbox' },
+    billingCycle: { type: String, enum: ['monthly', 'annual'], default: 'monthly' },
+    commercialModel: { type: String, enum: ['byok', 'managed'], default: 'byok' },
+    status: { type: String, enum: ['trialing', 'active', 'past_due', 'grace_period', 'cancelled', 'paused'], default: 'active' },
+    trialEndsAt: { type: Date, default: null },
+    currentPeriodStart: { type: Date, default: Date.now },
+    currentPeriodEnd: { type: Date, default: null },
+    graceEndsAt: { type: Date, default: null },
+    cancelledAt: { type: Date, default: null },
+    currency: { type: String, default: 'INR' },
+    unitAmountMinor: { type: Number, default: 0 },
+    provider: { type: String, enum: ['mock', 'razorpay_test'], default: 'mock' },
+    providerCustomerId: { type: String, default: null },
+    providerSubscriptionId: { type: String, default: null },
+    billingDetails: {
+      companyName: { type: String, default: '' },
+      email: { type: String, default: '' },
+      gstin: { type: String, default: '' },
+      address: { type: String, default: '' },
+      taxRatePct: { type: Number, default: 18 },
+    },
+    history: {
+      type: [{ _id: false, action: String, fromPlanId: String, toPlanId: String, actorUserId: String, note: String, at: Date }],
+      default: [],
+    },
+  },
+  { timestamps: true, collection: 'subscriptions' },
+);
+
+const usageLedgerEntrySchema = new mongoose.Schema(
+  {
+    entryId: { type: String, required: true, unique: true, index: true },
+    idempotencyKey: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    periodKey: { type: String, required: true, index: true },
+    metric: {
+      type: String,
+      enum: [
+        'inbound_minutes',
+        'outbound_minutes',
+        'ai_minutes',
+        'llm_tokens',
+        'tts_characters',
+        'stt_seconds',
+        'recording_storage_mb',
+        'campaign_recipients',
+        'api_requests',
+      ],
+      required: true,
+    },
+    quantity: { type: Number, required: true },
+    commercialModel: { type: String, enum: ['byok', 'managed'], default: 'byok' },
+    billableMinor: { type: Number, default: 0 },
+    currency: { type: String, default: 'INR' },
+    estimatedProviderMinor: { type: Number, default: 0 },
+    actualProviderMinor: { type: Number, default: null },
+    referenceId: { type: String, default: null },
+  },
+  { timestamps: true, collection: 'usage_ledger' },
+);
+usageLedgerEntrySchema.index({ appId: 1, orgId: 1, periodKey: 1, metric: 1 });
+
+const invoiceSchema = new mongoose.Schema(
+  {
+    invoiceId: { type: String, required: true, unique: true, index: true },
+    invoiceNumber: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    subscriptionId: { type: String, default: null },
+    status: { type: String, enum: ['draft', 'issued', 'paid', 'failed', 'refunded', 'void'], default: 'issued' },
+    currency: { type: String, default: 'INR' },
+    subtotalMinor: { type: Number, default: 0 },
+    taxMinor: { type: Number, default: 0 },
+    taxRatePct: { type: Number, default: 0 },
+    creditMinor: { type: Number, default: 0 },
+    totalMinor: { type: Number, default: 0 },
+    lineItems: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    billingDetails: { type: mongoose.Schema.Types.Mixed, default: {} },
+    providerPaymentId: { type: String, default: null },
+    providerOrderId: { type: String, default: null },
+    issuedAt: { type: Date, default: Date.now },
+    paidAt: { type: Date, default: null },
+  },
+  { timestamps: true, collection: 'invoices' },
+);
+invoiceSchema.index({ appId: 1, orgId: 1, issuedAt: -1 });
+
+const billingWebhookEventSchema = new mongoose.Schema(
+  {
+    eventId: { type: String, required: true, unique: true, index: true },
+    provider: { type: String, default: 'razorpay_test' },
+    eventType: { type: String, required: true },
+    processedAt: { type: Date, default: Date.now },
+  },
+  { collection: 'billing_webhook_events' },
+);
+
 const CallRecordingModel =
   mongoose.models.CallRecording || mongoose.model('CallRecording', callRecordingSchema);
+const SubscriptionModel =
+  mongoose.models.Subscription || mongoose.model('Subscription', subscriptionSchema);
+const UsageLedgerEntryModel =
+  mongoose.models.UsageLedgerEntry || mongoose.model('UsageLedgerEntry', usageLedgerEntrySchema);
+const InvoiceModel =
+  mongoose.models.Invoice || mongoose.model('Invoice', invoiceSchema);
+const BillingWebhookEventModel =
+  mongoose.models.BillingWebhookEvent || mongoose.model('BillingWebhookEvent', billingWebhookEventSchema);
 
 module.exports = {
   VoiceSessionModel,
@@ -766,4 +879,8 @@ module.exports = {
   InboundNumberModel,
   RecordingSettingsModel,
   CallRecordingModel,
+  SubscriptionModel,
+  UsageLedgerEntryModel,
+  InvoiceModel,
+  BillingWebhookEventModel,
 };

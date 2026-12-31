@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Tele-Core Standalone SaaS Voice & Messaging API",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "description": "Tenant-isolated AI voice-agent SaaS API covering agents, contacts, templates, calls, campaigns, sessions, transcripts, post-call intelligence, leads, analytics, provider readiness, developer API keys, and signed outbound webhooks."
   },
   "servers": [
@@ -370,6 +370,47 @@
     },
     "/webhooks/deliveries/{deliveryId}/replay": {
       "post": { "summary": "Manually replay a webhook delivery", "security": [{ "BearerAuth": [] }], "responses": { "200": { "description": "Replayed" } } }
+    },
+    "/inbound/capabilities": {
+      "get": { "summary": "Get telephony provider inbound/IVR/transfer capability matrix", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Provider capability matrix" } } }
+    },
+    "/inbound/numbers": {
+      "get": { "summary": "List tenant inbound phone numbers", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Inbound numbers" } } },
+      "post": { "summary": "Register tenant inbound number with IVR and transfer rules", "security": [{ "BearerAuth": [] }], "responses": { "201": { "description": "Created" } } }
+    },
+    "/inbound/simulate": {
+      "post": { "summary": "Run deterministic inbound call simulator (zero carrier/AI cost)", "security": [{ "BearerAuth": [] }], "responses": { "200": { "description": "Simulation trace" } } }
+    },
+    "/inbound/calls": {
+      "get": { "summary": "List recent inbound calls", "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }], "responses": { "200": { "description": "Inbound calls" } } }
+    },
+    "/recordings/settings": {
+      "get": { "summary": "Get tenant recording settings and storage stats", "security": [{ "BearerAuth": [] }], "responses": { "200": { "description": "Recording settings" } } },
+      "put": { "summary": "Update tenant consent-gated recording settings", "security": [{ "BearerAuth": [] }], "responses": { "200": { "description": "Updated settings" } } }
+    },
+    "/sessions/{sessionId}/recording/consent": {
+      "post": { "summary": "Record or withdraw explicit recording consent", "security": [{ "BearerAuth": [] }], "responses": { "200": { "description": "Consent updated" } } }
+    },
+    "/sessions/{sessionId}/recording/ingest": {
+      "post": { "summary": "Idempotently ingest encrypted recording media", "security": [{ "BearerAuth": [] }], "responses": { "201": { "description": "Ingested" } } }
+    },
+    "/billing/plans": {
+      "get": { "summary": "List configurable draft test subscription plans", "security": [{ "BearerAuth": [] }], "responses": { "200": { "description": "Draft plans" } } }
+    },
+    "/billing/summary": {
+      "get": { "summary": "Get tenant subscription, usage ledger consumption, costs & invoices", "security": [{ "BearerAuth": [] }], "responses": { "200": { "description": "Billing summary" } } }
+    },
+    "/billing/subscription": {
+      "put": { "summary": "Update draft plan, cycle, or BYOK/managed commercial model", "security": [{ "BearerAuth": [] }], "responses": { "200": { "description": "Updated" } } }
+    },
+    "/billing/checkout": {
+      "post": { "summary": "Initialize Razorpay test-mode or mock checkout order", "security": [{ "BearerAuth": [] }], "responses": { "200": { "description": "Checkout order" } } }
+    },
+    "/billing/checkout/verify": {
+      "post": { "summary": "Verify Razorpay test payment signature and mark invoice paid", "security": [{ "BearerAuth": [] }], "responses": { "200": { "description": "Verified" } } }
+    },
+    "/billing/invoices": {
+      "get": { "summary": "List tenant invoices in integer minor units", "security": [{ "BearerAuth": [] }], "responses": { "200": { "description": "Invoices" } } }
     }
   }
 }

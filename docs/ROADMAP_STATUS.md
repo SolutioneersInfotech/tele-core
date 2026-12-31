@@ -1,4 +1,4 @@
-# Tele-Core Roadmap & Implementation Status (TC-01 — TC-06)
+# Tele-Core Roadmap & Implementation Status (TC-01 — TC-09)
 
 - **Backend Production URL:** `https://telecore.solutioneers.in` (Northflank, Node.js 26 LTS)
 - **Frontend Production URL:** `https://teleai.solutioneers.in` (Cloudflare Pages)
@@ -7,42 +7,47 @@
 
 ## Milestone Status Matrix
 
-| Milestone | Scope | Backend | Frontend | Live Carrier Verified |
-|---|---|---|---|---|
-| **TC-01** | Telephony providers (Twilio, Plivo, Exotel), AES-256-GCM credential vault, account switching, diagnostics & carrier costs | Implemented & Merged | Implemented & Merged | Pending live carrier credentials |
-| **TC-02** | Multi-provider conversation engine, memory, extraction, sentiment, summaries & interruption handling | Implemented & Merged | Implemented & Merged | Browser-verified; phone pending live carrier |
-| **TC-03** | Agent builder, knowledge imports (PDF/HTML/text), personality, voice selection, dynamic variables, playground & version history | Implemented & Merged | Implemented & Merged | Verified in CI/E2E |
-| **TC-04** | Outbound campaign management, CSV/XLSX import, durable MongoDB worker queue, leases/heartbeats, retries, ambiguous reconciliation, suppression list, dry-run mode | Implemented & Merged | Implemented & Merging | Dry-run & mocked carrier verified; live dial pending carrier |
-| **TC-05** | Post-call intelligence (reusing TC-02 rolling analysis), per-agent extraction schemas, structured dispositions, immediate opt-out suppression, multi-currency analytics, Leads & Follow-ups UI | Implemented & Merged | Implementing / PR | Verified with mocked sessions |
-| **TC-06** | Versioned OpenAPI 3.1 contract, tenant-scoped Developer API keys (hashed, scoped, rate-limited, rotatable), SSRF-protected signed outbound webhooks with durable outbox & replay, Developer & Integrations UI | Implementing / PR | Implementing / PR | Verified with synthetic deliveries |
+| Milestone | Scope | Implemented | Merged | Deployed | Mock-Verified | Live-Verified |
+|---|---|---|---|---|---|---|
+| **TC-01** | Telephony providers (Twilio, Plivo, Exotel), AES-256-GCM vault, diagnostics, carrier costs | Yes | Yes | Yes | Yes | Pending carrier account |
+| **TC-02** | Multi-provider conversation engine, memory, extraction, sentiment, summaries, interruption | Yes | Yes | Yes | Yes | Browser-verified; phone pending carrier |
+| **TC-03** | Agent builder, knowledge imports, personality, voices, variables, playground, revisions | Yes | Yes | Yes | Yes | Yes (CI/E2E) |
+| **TC-04** | Outbound campaigns, CSV/XLSX import, durable MongoDB queue, leases/heartbeats, retries, ambiguous reconciliation, suppression list, dry-run | Yes | Yes | Yes | Yes | Dry-run verified; live dial pending carrier |
+| **TC-05** | Post-call intelligence (reusing TC-02 rolling analysis), per-agent extraction schemas, dispositions, immediate opt-out suppression, multi-currency analytics, Leads & Follow-ups UI | Yes | Yes | Yes | Yes | Mock sessions verified |
+| **TC-06** | OpenAPI 3.1 contract, tenant Developer API keys (SHA-256 hashed, scoped, rotatable, revocable), SSRF-protected HMAC-SHA256 signed outbound webhooks, Developer & Integrations UI | Yes | Yes | Yes | Yes | Synthetic deliveries & live OpenAPI verified |
+| **TC-06-R1** | Review closure on PRs #15–#17 & #8–#10, API key privilege preservation, distributed MongoDB TTL rate limits, DNS-pinned webhook sockets, atomic delivery/campaign concurrency, Dependabot patch PR #7, obsolete Pages workflow removal | Yes | Yes | Yes | Yes | Verified in CI & Northflank |
+| **TC-07** | Inbound AI calling, provider capability matrix (Twilio/Plivo full, Exotel hosted-flow), IVR DTMF/speech builder, loop-protected human transfer, deterministic inbound simulator | Yes | Yes | Yes | Yes | Simulator verified; live PSTN pending carrier |
+| **TC-08** | Consent-gated call recordings (disabled by default), S3/R2 private encrypted storage (AWS SigV4 + AES-256-GCM), 120s signed playback/download URLs, audit trail, retention worker, audio player & admin settings | Yes | Yes | Yes | Yes | Mock encrypted storage verified; R2/S3 credentials pending |
+| **TC-09** | Draft subscription plans (Free/Sandbox through Enterprise), immutable idempotent usage ledger, BYOK vs Managed commercial models, Razorpay test-mode checkout & raw-body HMAC webhook verification, integer minor-unit invoices, Billing & Usage UI | Yes | Merging | Deploying | Yes | Test/mock verified; live Razorpay disabled |
 
-## New Environment Variables
+## Environment Variables (TC-04 — TC-09)
 
 | Variable | Location | Default | Purpose |
 |---|---|---|---|
-| `CAMPAIGN_WORKER_ENABLED` | Backend (Northflank) | `true` | Enables background campaign scheduler/worker independent of browser sessions |
-| `CAMPAIGN_WORKER_POLL_MS` | Backend (Northflank) | `5000` | Campaign worker polling interval in milliseconds |
-| `CAMPAIGN_LEASE_MS` | Backend (Northflank) | `90000` | Expiring lease duration for atomic recipient claims |
-| `WEBHOOK_WORKER_ENABLED` | Backend (Northflank) | `true` | Enables background outbound webhook delivery outbox worker |
-| `TELECORE_WEBHOOK_SECRET_KEY` | Backend (Northflank) | Optional (HKDF from `TELECORE_STREAM_SIGNING_SECRET`) | Dedicated 32+ byte secret for encrypting webhook signing secrets at rest |
+| `CAMPAIGN_WORKER_ENABLED` | Northflank | `true` | Enables durable background campaign scheduler/worker |
+| `CAMPAIGN_WORKER_POLL_MS` | Northflank | `5000` | Campaign worker poll interval (ms) |
+| `CAMPAIGN_LEASE_MS` | Northflank | `90000` | Atomic recipient lease duration (ms) |
+| `WEBHOOK_WORKER_ENABLED` | Northflank | `true` | Enables durable outbound webhook outbox worker |
+| `TELECORE_WEBHOOK_SECRET_KEY` | Northflank | HKDF fallback | Dedicated 32+ byte secret for encrypting webhook secrets at rest |
+| `RECORDING_RETENTION_WORKER_ENABLED` | Northflank | `true` | Enables periodic expired recording cleanup |
+| `RECORDING_STORAGE_PROVIDER` | Northflank | `none` | `r2` or `s3` for private encrypted recordings |
+| `RECORDING_S3_BUCKET`, `RECORDING_S3_REGION`, `RECORDING_S3_ENDPOINT`, `RECORDING_S3_ACCESS_KEY_ID`, `RECORDING_S3_SECRET_ACCESS_KEY` | Northflank | Unset | Backend-only S3/R2 private bucket credentials |
+| `RECORDING_ENCRYPTION_KEY` | Northflank | HKDF fallback | Dedicated 32+ byte key for AES-256-GCM recording encryption |
+| `RAZORPAY_KEY_ID` | Northflank | Unset | Test-mode key (`rzp_test_*`); live keys blocked |
+| `RAZORPAY_KEY_SECRET` | Northflank | Unset | Test-mode checkout payment signature verification secret |
+| `RAZORPAY_WEBHOOK_SECRET` | Northflank | Unset | Raw-body `X-Razorpay-Signature` HMAC verification secret |
 
-## Database Changes & Rollback
+## Database Collections & Additive Migrations
 
-All schema changes in TC-04, TC-05, and TC-06 are **strictly additive and backward-compatible**:
-- `voice_sessions`: added optional indexed fields `campaignId`, `recipientId`.
-- `agents`: added optional `extractionSchema` array.
-- New collections (auto-indexed by Mongoose on connect):
-  - `campaigns`, `campaign_recipients` (unique `(campaignId, phone)`), `campaign_attempts`, `suppression_entries` (unique `(appId, orgId, phone)`)
-  - `call_intelligence` (unique `voiceSessionId`), `leads` (unique `(appId, orgId, phone)`)
-  - `api_keys` (unique `keyHash`), `webhook_endpoints`, `webhook_deliveries`
-- **Rollback:** Deploying a previous commit safely ignores the new collections and optional fields without data loss or schema conflicts.
+All schema additions are strictly additive and backward-compatible (Mongoose creates indexes automatically on connect; rollback safely ignores new collections/fields):
+- `campaigns`, `campaign_recipients` (`(campaignId, phone)` unique), `campaign_attempts`, `suppression_entries` (`(appId, orgId, phone)` unique)
+- `call_intelligence` (`voiceSessionId` unique), `leads` (`(appId, orgId, phone)` unique)
+- `api_keys` (`keyHash` unique), `rate_limit_windows` (`windowKey` unique, TTL `expiresAt`), `webhook_endpoints`, `webhook_deliveries`
+- `inbound_numbers` (`phoneNumber` unique)
+- `recording_settings` (`scopeKey` unique), `call_recordings` (`voiceSessionId` unique)
+- `subscriptions` (`scopeKey` unique), `usage_ledger` (`idempotencyKey` unique), `invoices` (`invoiceNumber` unique), `billing_webhook_events` (`eventId` unique)
 
-## External Acceptance Requirements (Blocked Only by Live Carrier Account)
-1. Connect a verified Twilio, Plivo, or Exotel account in `/start-call-campaign` (saved in `database` mode).
-2. Run a live single test call (`POST /api/v1/calls/test`) and confirm two-way audio, webhook signature verification, actual carrier cost capture, and post-call intelligence generation.
-3. Run a 2-recipient campaign (1 consented, 1 suppressed/opted-out) to verify live dialing + pre-dial suppression enforcement.
-4. Register an HTTPS webhook receiver and confirm `call.initiated`, `call.completed`, `analysis.completed`, and `campaign.completed` HMAC-SHA256 signature verification.
-
-## Known Limitations
-- API key rate limiting currently uses per-instance in-memory sliding windows (sufficient for single-replica Northflank MVP; migrate to MongoDB TTL counters if horizontally scaling >1 replica).
-- Call recordings remain intentionally disabled (`501 recording_disabled`) until private object storage and recording-specific consent workflows are implemented.
+## External Account & Credential Requirements
+1. **Live Telephony Carrier (Twilio / Plivo / Exotel)** — required for real PSTN outbound/inbound calling and live carrier cost callbacks.
+2. **Private Object Storage (Cloudflare R2 or AWS S3)** — required for live recording persistence outside isolated mock tests.
+3. **Razorpay Test / Live Account Credentials** — required for live Razorpay checkout and webhook delivery (only `rzp_test_*` permitted until commercial pricing is approved).
