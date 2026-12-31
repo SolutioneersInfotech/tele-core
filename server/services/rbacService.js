@@ -283,10 +283,11 @@ function createMongoRbacStore() {
       return OrganizationModel.findOneAndUpdate({ appId, orgId }, { $set: patch }, { new: true }).lean();
     },
     async upsertMember(doc) {
-      const memberId = doc.memberId || `mem_${crypto.randomUUID()}`;
+      const { memberId: providedId, joinedAt: _j, _id: _oid, createdAt: _c, updatedAt: _u, ...setFields } = doc;
+      const memberId = providedId || `mem_${crypto.randomUUID()}`;
       return OrgMemberModel.findOneAndUpdate(
         { appId: doc.appId, orgId: doc.orgId, userId: doc.userId },
-        { $set: { ...doc }, $setOnInsert: { memberId, joinedAt: new Date() } },
+        { $set: setFields, $setOnInsert: { memberId, joinedAt: new Date() } },
         { upsert: true, new: true },
       ).lean();
     },
@@ -424,6 +425,7 @@ function createRbacService(deps = {}) {
   }
 
   async function ensureBootstrappedMember(authContext) {
+    if (!authContext.isAdmin) return;
     const oId = orgKey(authContext);
     const existing = await store.listMembers(authContext.appId, oId);
     if (existing.length === 0 && authContext.userId) {
@@ -485,6 +487,18 @@ function createRbacService(deps = {}) {
     }
     if (inv.appId !== authContext.appId) {
       throw new AuthPolicyError(403, 'cross_app_forbidden', 'Invitation belongs to another application.');
+    }
+    const existingMember = await store.getMember(inv.appId, inv.orgId, authContext.userId);
+    if (existingMember) {
+      if (existingMember.status === 'suspended') {
+        throw new AuthPolicyError(403, 'member_suspended', 'Suspended members cannot reactivate via invitation.');
+      }
+      if (existingMember.role === 'owner' && inv.role !== 'owner') {
+        const owners = await store.countActiveOwners(inv.appId, inv.orgId);
+        if (owners <= 1) {
+          throw new AuthPolicyError(409, 'last_owner_protected', 'Sole owner cannot accept a lower-role invitation.');
+        }
+      }
     }
     const member = await store.upsertMember({
       appId: inv.appId,
@@ -567,6 +581,9 @@ function createRbacService(deps = {}) {
     const target = await store.getMemberById(authContext.appId, oId, targetMemberId);
     if (!target || target.status !== 'active') {
       throw new AuthPolicyError(404, 'not_found', 'Target active member not found.');
+    }
+    if (target.userId === actor.userId) {
+      throw new AuthPolicyError(400, 'cannot_transfer_to_self', 'Cannot transfer ownership to yourself.');
     }
     const newOwner = await store.upsertMember({ ...target, role: 'owner' });
     const prevOwner = await store.upsertMember({ ...actor, role: 'administrator' });

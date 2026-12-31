@@ -272,13 +272,16 @@ function createWorkflowService(deps = {}) {
 
   async function executeActions(workflow, execution, dryRun = false) {
     const maxActions = Number(workflow.executionBudget?.maxActionsPerRun || 10);
-    const actions = (workflow.actions || []).slice(0, maxActions);
+    const sourceActions = Array.isArray(execution.actionsSnapshot) && execution.actionsSnapshot.length > 0
+      ? execution.actionsSnapshot
+      : (workflow.actions || []);
+    const actions = sourceActions.slice(0, maxActions);
     const ctx = {
       flow: 'user',
       appId: execution.appId,
       orgId: execution.orgId || null,
       userId: execution.ownerUserId || workflow.ownerUserId || 'workflow-engine',
-      isAdmin: true,
+      isAdmin: Boolean(execution.ownerIsAdmin),
     };
     const results = [];
 
@@ -333,11 +336,10 @@ function createWorkflowService(deps = {}) {
           dryRun: false,
         });
         results.push({ actionType: action.type, status: dispatch.status, dispatchId: dispatch.dispatchId });
-      } else if (action.type === 'trigger_webhook' && webhookService) {
-        await webhookService.emitEvent(
-          { appId: execution.appId, orgId: execution.orgId || null },
+      } else if (action.type === 'trigger_webhook' && webhookService && typeof webhookService.enqueueEvent === 'function') {
+        await webhookService.enqueueEvent(
           cfg.eventType || execution.triggerEvent,
-          { ...execution.payload, workflowId: workflow.workflowId },
+          { ...execution.payload, appId: execution.appId, orgId: execution.orgId || null, workflowId: workflow.workflowId },
         );
         results.push({ actionType: action.type, status: 'ok' });
       } else {
@@ -375,6 +377,8 @@ function createWorkflowService(deps = {}) {
         appId: wf.appId,
         orgId: wf.orgId || null,
         ownerUserId: wf.ownerUserId || null,
+        ownerIsAdmin: Boolean(wf.ownerIsAdmin),
+        actionsSnapshot: JSON.parse(JSON.stringify(wf.actions || [])),
         triggerEvent: eventType,
         dedupeKey,
         triggerDepth: depth + 1,
@@ -468,6 +472,7 @@ function createWorkflowService(deps = {}) {
         appId: authContext.appId,
         orgId: authContext.orgId || null,
         ownerUserId: authContext.userId || null,
+        ownerIsAdmin: Boolean(authContext.isAdmin),
         name: String(body.name || 'Untitled Workflow').trim().slice(0, 100),
         description: String(body.description || '').trim().slice(0, 500),
         status: body.publish ? 'published' : 'draft',
@@ -508,6 +513,7 @@ function createWorkflowService(deps = {}) {
         appId: authContext.appId,
         orgId: authContext.orgId || null,
         ownerUserId: authContext.userId || null,
+        ownerIsAdmin: Boolean(authContext.isAdmin),
         name: `${src.name} (Copy)`.slice(0, 100),
         description: src.description,
         status: 'draft',
