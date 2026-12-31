@@ -52,10 +52,10 @@ function scope(ctx, ref) {
 }
 
 function createVault(getDb = collection, verify, providers = phoneProviders) {
-  async function put(id, value, ttl) {
+  async function put(id, value, ttl, meta = {}) {
     const expiresAt = ttl ? new Date(Date.now() + ttl) : null;
     const box = seal(id, { value, until: expiresAt?.getTime() });
-    await (await getDb()).replaceOne({ _id: id }, { _id: id, box, expiresAt }, { upsert: true });
+    await (await getDb()).replaceOne({ _id: id }, { _id: id, box, expiresAt, ...meta }, { upsert: true });
     return expiresAt;
   }
   async function read(id) {
@@ -85,15 +85,37 @@ function createVault(getDb = collection, verify, providers = phoneProviders) {
   }
   return {
     resolve, describe,
+    async claim(id, nonce) {
+      const _id = 'nonce:' + crypto.createHash('sha256').update(JSON.stringify([id,nonce])).digest('hex');
+      try {
+        await (await getDb()).insertOne({ _id, expiresAt: new Date(Date.now()+86400000) });
+        return true;
+      } catch (err) { if (err.code === 11000) return false; throw err; }
+    },
+    async accounts(ctx) {
+      const owner = scope(ctx);
+      const rows = await (await getDb()).find({ owner }, { projection: { ref:1 } }).limit(50).toArray();
+      const accounts = [];
+      for (const { ref } of [{ref:null}, ...rows]) {
+        const c = await resolve(ctx, ref).catch(()=>null);
+        if (c && c.mode === 'database') accounts.push({ ...describe(c), ref, label:c.label });
+      }
+      return accounts;
+    },
     async save(ctx, body) {
       const adapter = providers.resolve(body.provider);
       const c = adapter.validate(body);
-      const ref = c.mode === 'database' ? null : crypto.randomBytes(24).toString('hex');
+      const named = c.mode === 'database' && Boolean(body.label);
+      if (named) {
+        if (typeof body.label !== 'string' || !body.label.trim() || body.label.length > 40) throw fail(400,'invalid_provider','Enter a connection name up to 40 characters.');
+        c.label = body.label.trim();
+      }
+      const ref = c.mode === 'database' && !named ? null : crypto.randomBytes(24).toString('hex');
       const id = scope(ctx, ref);
       key();
       await getDb();
       await (verify || adapter.verify)(c);
-      const expiresAt = await put(id, c, ref ? 30 * 60000 : 0);
+      const expiresAt = await put(id, c, c.mode !== 'database' ? 30 * 60000 : 0, named ? { owner:scope(ctx), ref } : {});
       return { ...describe(c), ref, expiresAt };
     },
     async remove(ctx, ref) {

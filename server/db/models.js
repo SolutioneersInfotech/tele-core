@@ -22,6 +22,7 @@ const voiceSessionSchema = new mongoose.Schema(
     toNumber: { type: String, default: null, index: true },
     fromNumber: { type: String, default: null },
     privateProvider: { type: Boolean, default: false },
+    carrier: String, carrierCost: { type: Object, default: null }, carrierLeg: String,
     providerCallSid: { type: String, default: null, index: true },
     isTestCall: { type: Boolean, default: false },
     callStatus: {

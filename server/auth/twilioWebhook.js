@@ -21,6 +21,7 @@ async function verifyTwilioWebhook(req, res, next, store) {
       if ((sid != null && typeof sid !== 'string') || (call != null && typeof call !== 'string')) return deny();
       const session = sid ? await store.getSession(sid) : call ? await store.findByProviderCallSid(call) : null;
       if (sid && !session) return deny();
+      if (session?.carrier && session.carrier !== "twilio") return deny();
       if (session?.privateProvider) {
         if (!sid || !call || (session.providerCallSid && session.providerCallSid !== call)) return deny();
         const binding = await require('../services/phoneVault').phoneVault.callback(sid);
