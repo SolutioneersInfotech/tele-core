@@ -18,7 +18,8 @@
 | **TC-06-R1** | Review closure on PRs #15–#17 & #8–#10, API key privilege preservation, distributed MongoDB TTL rate limits, DNS-pinned webhook sockets, atomic delivery/campaign concurrency, Dependabot patch PR #7, obsolete Pages workflow removal | Yes | Yes | Yes | Yes | Verified in CI & Northflank |
 | **TC-07** | Inbound AI calling, provider capability matrix (Twilio/Plivo full, Exotel hosted-flow), IVR DTMF/speech builder, loop-protected human transfer, deterministic inbound simulator | Yes | Yes | Yes | Yes | Simulator verified; live PSTN pending carrier |
 | **TC-08** | Consent-gated call recordings (disabled by default), S3/R2 private encrypted storage (AWS SigV4 + AES-256-GCM), 120s signed playback/download URLs, audit trail, retention worker, audio player & admin settings | Yes | Yes | Yes | Yes | Mock encrypted storage verified; R2/S3 credentials pending |
-| **TC-09** | Draft subscription plans (Free/Sandbox through Enterprise), immutable idempotent usage ledger, BYOK vs Managed commercial models, Razorpay test-mode checkout & raw-body HMAC webhook verification, integer minor-unit invoices, Billing & Usage UI | Yes | Merging | Deploying | Yes | Test/mock verified; live Razorpay disabled |
+| **TC-09** | Draft subscription plans (Free/Sandbox through Enterprise), immutable idempotent usage ledger, BYOK vs Managed commercial models, Razorpay test-mode checkout & raw-body HMAC webhook verification, integer minor-unit invoices, Billing & Usage UI | Yes | Yes | Yes | Yes | Test/mock verified; live Razorpay disabled |
+| **TC-09-R1** | PR #19 inbound hardening: IVR option tenant authorization, Plivo V3 signature + nonce replay protection, full Plivo IVR/turn/transfer implementation, live Twilio/Plivo human handoff rules, transfer failure fallbackAction + verified callback persistence, socket.io 4.8.4 patch | Yes | Merging | Pending | Yes | Mock/regression verified |
 
 ## Environment Variables (TC-04 — TC-09)
 

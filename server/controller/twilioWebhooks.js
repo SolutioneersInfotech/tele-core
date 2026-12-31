@@ -45,6 +45,7 @@ function createTwilioWebhookHandlers(deps = {}) {
   const campaignWorker = deps.campaignWorker || null;
   const intelligenceService = deps.intelligenceService || null;
   const billingService = deps.billingService || null;
+  const inboundService = deps.inboundService || null;
   const onEvent = deps.onEvent || (() => {});
   const engine =
     deps.conversationEngine ||
@@ -174,9 +175,41 @@ function createTwilioWebhookHandlers(deps = {}) {
         return res.type('text/xml').send(endedTwiml.toString());
       }
 
-      const agent =
-        session.metadata?.agentSnapshot ||
-        (session.agentId ? await saasStore.getAgent(session.agentId) : null);
+      // Live inbound human handoff evaluation (bounded to 1 transfer attempt per session)
+      if (session.direction === 'inbound' && session.inboundNumberId && inboundService) {
+        const numCfg = await inboundService.store.getNumber(session.inboundNumberId).catch(() => null);
+        if (numCfg?.transferRules?.enabled && Number(session.metadata?.transferAttempts || 0) < 1) {
+          const { evaluateHumanHandoff } = require('../services/inboundService');
+          const handoff = evaluateHumanHandoff(numCfg.transferRules, {
+            userText: speechResult,
+            misunderstandings: Number(session.silenceCount || 0),
+          });
+          if (handoff.shouldTransfer && handoff.destination && handoff.destination.phone !== numCfg.phoneNumber) {
+            await sessionStore.updateSession(session.voiceSessionId, {
+              transferStatus: 'dialing',
+              transferDestination: handoff.destination.phone,
+              metadata: { ...(session.metadata || {}), transferAttempts: Number(session.metadata?.transferAttempts || 0) + 1 },
+            });
+            const transferTwiml = new twilio.twiml.VoiceResponse();
+            transferTwiml.say({ language: session.language || 'en-IN' }, `Transferring you to ${handoff.destination.label}.`);
+            const dial = transferTwiml.dial({
+              timeout: numCfg.transferRules.timeoutSeconds || 20,
+              action: `${publicBase}/api/inbound/twilio/transfer-status?sessionId=${encodeURIComponent(session.voiceSessionId)}`,
+            });
+            dial.number(handoff.destination.phone);
+            return res.type('text/xml').send(transferTwiml.toString());
+          }
+        }
+      }
+
+      let agent = session.metadata?.agentSnapshot || null;
+      if (!agent && session.agentId) {
+        const candidate = await saasStore.getAgent(session.agentId);
+        // Fail closed if agent belongs to another tenant/org
+        if (candidate && candidate.appId === session.appId && (candidate.orgId || null) === (session.orgId || null)) {
+          agent = candidate;
+        }
+      }
       const template =
         session.metadata?.templateSnapshot ||
         (session.templateId ? await saasStore.getTemplate(session.templateId) : null);

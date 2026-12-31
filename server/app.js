@@ -195,6 +195,7 @@ function createApp(deps = {}) {
       intelligenceService,
       inboundService,
       billingService,
+      vault: deps.vault,
       onEvent: emitEvent,
       conversationEngine: deps.conversationEngine,
     }),
