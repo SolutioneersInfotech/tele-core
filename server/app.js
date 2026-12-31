@@ -24,6 +24,7 @@ const { defaultBillingStore, createBillingService } = require('./services/billin
 const { mountBillingWebhookRoute } = require('./routes/billing');
 const { createIntegrationService } = require('./services/integrationService');
 const { createWorkflowService } = require('./services/workflowService');
+const { createRbacService } = require('./services/rbacService');
 
 function createApp(deps = {}) {
   const authService = deps.authService || defaultAuthService;
@@ -63,6 +64,7 @@ function createApp(deps = {}) {
       integrationService,
       webhookService,
     });
+  const rbacService = deps.rbacService || createRbacService({ store: deps.rbacStore });
   const emitEvent = (eventType, payload) => {
     if (deps.onEvent) deps.onEvent(eventType, payload);
     void webhookService.enqueueEvent(eventType, payload).catch(() => {});
@@ -205,7 +207,7 @@ function createApp(deps = {}) {
     });
   app.use(
     '/api/v1',
-    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, inboundService, recordingService, billingService, integrationService, workflowService, onEvent: emitEvent, vault: deps.vault }),
+    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, inboundService, recordingService, billingService, integrationService, workflowService, rbacService, onEvent: emitEvent, vault: deps.vault }),
   );
   app.use(
     '/api',
@@ -229,6 +231,7 @@ function createApp(deps = {}) {
   app.webhookService = webhookService;
   app.recordingService = recordingService;
   app.workflowService = workflowService;
+  app.rbacService = rbacService;
   return app;
 }
 
