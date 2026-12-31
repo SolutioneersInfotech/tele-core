@@ -25,6 +25,7 @@ const { mountBillingWebhookRoute } = require('./routes/billing');
 const { createIntegrationService } = require('./services/integrationService');
 const { createWorkflowService } = require('./services/workflowService');
 const { createRbacService } = require('./services/rbacService');
+const { createObservabilityService } = require('./services/observabilityService');
 
 function createApp(deps = {}) {
   const authService = deps.authService || defaultAuthService;
@@ -65,6 +66,7 @@ function createApp(deps = {}) {
       webhookService,
     });
   const rbacService = deps.rbacService || createRbacService({ store: deps.rbacStore });
+  const observabilityService = deps.observabilityService || createObservabilityService();
   const emitEvent = (eventType, payload) => {
     if (deps.onEvent) deps.onEvent(eventType, payload);
     void webhookService.enqueueEvent(eventType, payload).catch(() => {});
@@ -94,6 +96,7 @@ function createApp(deps = {}) {
       onEvent: emitEvent,
     });
   const app = express();
+  app.use(observabilityService.middleware());
   // Mount raw-body Razorpay webhook route BEFORE express.json() so raw payload bytes are preserved for HMAC verification
   mountBillingWebhookRoute(app, { billingService });
 
@@ -207,7 +210,7 @@ function createApp(deps = {}) {
     });
   app.use(
     '/api/v1',
-    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, inboundService, recordingService, billingService, integrationService, workflowService, rbacService, onEvent: emitEvent, vault: deps.vault }),
+    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, inboundService, recordingService, billingService, integrationService, workflowService, rbacService, observabilityService, onEvent: emitEvent, vault: deps.vault }),
   );
   app.use(
     '/api',
@@ -232,6 +235,7 @@ function createApp(deps = {}) {
   app.recordingService = recordingService;
   app.workflowService = workflowService;
   app.rbacService = rbacService;
+  app.observabilityService = observabilityService;
   return app;
 }
 

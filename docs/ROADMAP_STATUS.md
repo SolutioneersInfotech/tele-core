@@ -1,4 +1,4 @@
-# Tele-Core Roadmap & Implementation Status (TC-01 — TC-09)
+# Tele-Core Roadmap & Implementation Status (TC-01 — TC-12)
 
 - **Backend Production URL:** `https://telecore.solutioneers.in` (Northflank, Node.js 26 LTS)
 - **Frontend Production URL:** `https://teleai.solutioneers.in` (Cloudflare Pages)
@@ -19,36 +19,24 @@
 | **TC-07** | Inbound AI calling, provider capability matrix (Twilio/Plivo full, Exotel hosted-flow), IVR DTMF/speech builder, loop-protected human transfer, deterministic inbound simulator | Yes | Yes | Yes | Yes | Simulator verified; live PSTN pending carrier |
 | **TC-08** | Consent-gated call recordings (disabled by default), S3/R2 private encrypted storage (AWS SigV4 + AES-256-GCM), 120s signed playback/download URLs, audit trail, retention worker, audio player & admin settings | Yes | Yes | Yes | Yes | Mock encrypted storage verified; R2/S3 credentials pending |
 | **TC-09** | Draft subscription plans (Free/Sandbox through Enterprise), immutable idempotent usage ledger, BYOK vs Managed commercial models, Razorpay test-mode checkout & raw-body HMAC webhook verification, integer minor-unit invoices, Billing & Usage UI | Yes | Yes | Yes | Yes | Test/mock verified; live Razorpay disabled |
-| **TC-09-R1** | PR #19 inbound hardening: IVR option tenant authorization, Plivo V3 signature + nonce replay protection, full Plivo IVR/turn/transfer implementation, live Twilio/Plivo human handoff rules, transfer failure fallbackAction + verified callback persistence, socket.io 4.8.4 patch | Yes | Merging | Pending | Yes | Mock/regression verified |
-
-## Environment Variables (TC-04 — TC-09)
-
-| Variable | Location | Default | Purpose |
-|---|---|---|---|
-| `CAMPAIGN_WORKER_ENABLED` | Northflank | `true` | Enables durable background campaign scheduler/worker |
-| `CAMPAIGN_WORKER_POLL_MS` | Northflank | `5000` | Campaign worker poll interval (ms) |
-| `CAMPAIGN_LEASE_MS` | Northflank | `90000` | Atomic recipient lease duration (ms) |
-| `WEBHOOK_WORKER_ENABLED` | Northflank | `true` | Enables durable outbound webhook outbox worker |
-| `TELECORE_WEBHOOK_SECRET_KEY` | Northflank | HKDF fallback | Dedicated 32+ byte secret for encrypting webhook secrets at rest |
-| `RECORDING_RETENTION_WORKER_ENABLED` | Northflank | `true` | Enables periodic expired recording cleanup |
-| `RECORDING_STORAGE_PROVIDER` | Northflank | `none` | `r2` or `s3` for private encrypted recordings |
-| `RECORDING_S3_BUCKET`, `RECORDING_S3_REGION`, `RECORDING_S3_ENDPOINT`, `RECORDING_S3_ACCESS_KEY_ID`, `RECORDING_S3_SECRET_ACCESS_KEY` | Northflank | Unset | Backend-only S3/R2 private bucket credentials |
-| `RECORDING_ENCRYPTION_KEY` | Northflank | HKDF fallback | Dedicated 32+ byte key for AES-256-GCM recording encryption |
-| `RAZORPAY_KEY_ID` | Northflank | Unset | Test-mode key (`rzp_test_*`); live keys blocked |
-| `RAZORPAY_KEY_SECRET` | Northflank | Unset | Test-mode checkout payment signature verification secret |
-| `RAZORPAY_WEBHOOK_SECRET` | Northflank | Unset | Raw-body `X-Razorpay-Signature` HMAC verification secret |
+| **TC-09-R1** | PR #19 inbound hardening: IVR option tenant auth, Plivo V3 HMAC + nonce replay protection, full Plivo IVR/turn/transfer/fallback, live Twilio/Plivo handoff, verified callback persistence, socket.io 4.8.4 patch | Yes | Yes | Yes | Yes | Regression & CI verified |
+| **TC-10** | CRM & communication integration framework (HubSpot, Zoho CRM, Google Sheets, SSRF-checked Generic REST, Email SMTP, WhatsApp Business Cloud), channel-specific consent, persistent MongoDB workflow automation engine (triggers, conditions, actions, dry-run, approval gates, circular-trigger guard, dead-letter), Integration Catalog & Automations UI | Yes | Yes | Yes | Yes | Sandbox/mock verified; live CRM/WA creds pending |
+| **TC-11** | Multi-user organizations, 8 RBAC roles across 16 domains, hashed invitations with expiry/revocation, last-owner protection, ownership transfer, teams, append-only redacted governance audit logs, Organization & Team UI | Yes | Yes | Yes | Yes | RBAC & CI verified |
+| **TC-12** | Graceful shutdown, circuit breakers, orphaned session recovery, structured JSON logs with correlation IDs, security headers, admin-only System Health diagnostics & UI, route-level lazy loading, customer data export & confirmation-gated deletion, operational runbooks (`docs/RUNBOOKS.md`), isolated performance benchmarks | Yes | Merging | Deploying | Yes | Isolated perf & CI verified |
 
 ## Database Collections & Additive Migrations
-
-All schema additions are strictly additive and backward-compatible (Mongoose creates indexes automatically on connect; rollback safely ignores new collections/fields):
-- `campaigns`, `campaign_recipients` (`(campaignId, phone)` unique), `campaign_attempts`, `suppression_entries` (`(appId, orgId, phone)` unique)
-- `call_intelligence` (`voiceSessionId` unique), `leads` (`(appId, orgId, phone)` unique)
-- `api_keys` (`keyHash` unique), `rate_limit_windows` (`windowKey` unique, TTL `expiresAt`), `webhook_endpoints`, `webhook_deliveries`
-- `inbound_numbers` (`phoneNumber` unique)
-- `recording_settings` (`scopeKey` unique), `call_recordings` (`voiceSessionId` unique)
-- `subscriptions` (`scopeKey` unique), `usage_ledger` (`idempotencyKey` unique), `invoices` (`invoiceNumber` unique), `billing_webhook_events` (`eventId` unique)
+All schema additions are strictly additive and backward-compatible (Mongoose creates indexes automatically on connect):
+- **TC-04:** `campaigns`, `campaign_recipients` (`(campaignId, phone)` unique), `campaign_attempts`, `suppression_entries` (`(appId, orgId, phone)` unique)
+- **TC-05:** `call_intelligence` (`voiceSessionId` unique), `leads` (`(appId, orgId, phone)` unique)
+- **TC-06/R1:** `api_keys` (`keyHash` unique), `rate_limit_windows` (`windowKey` unique, TTL `expiresAt`), `webhook_endpoints`, `webhook_deliveries`
+- **TC-07:** `inbound_numbers` (`phoneNumber` unique)
+- **TC-08:** `recording_settings` (`scopeKey` unique), `call_recordings` (`voiceSessionId` unique)
+- **TC-09:** `subscriptions` (`scopeKey` unique), `usage_ledger` (`idempotencyKey` unique), `invoices` (`invoiceNumber` unique), `billing_webhook_events` (`eventId` unique)
+- **TC-10:** `integration_connections`, `integration_sync_runs`, `communication_templates`, `workflows`, `workflow_executions` (`dedupeKey` sparse unique)
+- **TC-11:** `organizations` (`orgId` unique), `org_members` (`(appId, orgId, userId)` unique), `org_invitations` (`tokenHash` unique), `teams`, `audit_logs`
 
 ## External Account & Credential Requirements
-1. **Live Telephony Carrier (Twilio / Plivo / Exotel)** — required for real PSTN outbound/inbound calling and live carrier cost callbacks.
-2. **Private Object Storage (Cloudflare R2 or AWS S3)** — required for live recording persistence outside isolated mock tests.
-3. **Razorpay Test / Live Account Credentials** — required for live Razorpay checkout and webhook delivery (only `rzp_test_*` permitted until commercial pricing is approved).
+1. **Live Telephony Carrier (Twilio / Plivo / Exotel)** — real PSTN outbound/inbound calling & carrier cost callbacks.
+2. **Private Object Storage (Cloudflare R2 or AWS S3)** — live encrypted recording persistence.
+3. **Razorpay Test / Live Account Credentials** — live checkout & webhook delivery (`rzp_test_*` only until commercial pricing is approved).
+4. **CRM & Channel OAuth/API Credentials (HubSpot, Zoho, Google Sheets, SMTP, Meta WhatsApp Cloud)** — live CRM sync and consent-verified external messaging.
