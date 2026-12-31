@@ -13,6 +13,8 @@ const { defaultSessionStore } = require('./sessions/sessionStore');
 const { defaultSaasStore } = require('./services/saasStore');
 const { defaultTtsService } = require('./tts/index');
 const { defaultTelephonyService } = require('./services/telephonyService');
+const { defaultCampaignStore } = require('./services/campaignStore');
+const { createCampaignWorker } = require('./services/campaignWorker');
 
 function createApp(deps = {}) {
   const authService = deps.authService || defaultAuthService;
@@ -20,6 +22,18 @@ function createApp(deps = {}) {
   const saasStore = deps.saasStore || defaultSaasStore;
   const ttsService = deps.ttsService || defaultTtsService;
   const telephonyService = deps.telephonyService || defaultTelephonyService;
+  const campaignStore = deps.campaignStore || defaultCampaignStore;
+  const campaignWorker =
+    deps.campaignWorker ||
+    createCampaignWorker({
+      campaignStore,
+      saasStore,
+      sessionStore,
+      telephonyService,
+      vault: deps.vault,
+      phoneProviders: deps.phoneProviders,
+      onEvent: deps.onEvent,
+    });
   const app = express();
 
   const allowedOrigins = new Set(getAuthConfig().corsAllowedOrigins);
@@ -123,7 +137,7 @@ function createApp(deps = {}) {
 
   app.use(
     '/api/v1',
-    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService }),
+    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, vault: deps.vault }),
   );
   app.use(
     '/api',
@@ -132,10 +146,12 @@ function createApp(deps = {}) {
       sessionStore,
       saasStore,
       ttsService,
+      campaignWorker,
       conversationEngine: deps.conversationEngine,
     }),
   );
 
+  app.campaignWorker = campaignWorker;
   return app;
 }
 

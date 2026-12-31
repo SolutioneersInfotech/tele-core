@@ -31,6 +31,8 @@ function formatSessionDto(session) {
     agentVersion: session.agentVersion ?? null,
     contactId: session.contactId ?? null,
     templateId: session.templateId ?? null,
+    campaignId: session.campaignId ?? null,
+    recipientId: session.recipientId ?? null,
     toNumber: session.toNumber ?? null,
     providerCallSid: session.providerCallSid ?? null,
     carrier: session.carrier, carrierCost: session.carrierCost,
@@ -193,7 +195,7 @@ function createV1Router(deps = {}) {
   const ttsService = deps.ttsService || defaultTtsService;
   const telephonyService = deps.telephonyService || defaultTelephonyService;
   const router = express.Router();
-  const vault = deps.phoneVault || require('../services/phoneVault').phoneVault;
+  const vault = deps.phoneVault || deps.vault || require('../services/phoneVault').phoneVault;
   require('./phoneSetup').mountPhoneSetup(router, authService, vault);
 
   // --- Health, Readiness, OpenAPI & Identity ---
@@ -1170,6 +1172,17 @@ function createV1Router(deps = {}) {
       }
     },
   );
+
+  const { mountCampaignRoutes } = require('./campaigns');
+  mountCampaignRoutes(router, {
+    authService,
+    saasStore,
+    sessionStore,
+    campaignStore: deps.campaignStore,
+    campaignWorker: deps.campaignWorker,
+    vault,
+    handleRouteError,
+  });
 
   return router;
 }

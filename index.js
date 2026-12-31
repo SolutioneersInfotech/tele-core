@@ -71,6 +71,10 @@ function createTeleCoreServer(deps = {}) {
     saasStore,
     ttsService,
     telephonyService: deps.telephonyService,
+    campaignStore: deps.campaignStore,
+    campaignWorker: deps.campaignWorker,
+    vault: deps.vault,
+    phoneProviders: deps.phoneProviders,
     conversationEngine,
   });
 
@@ -261,7 +265,7 @@ ${reply}
     });
   });
 
-  return { app, server, wss, sessionStore, authService };
+  return { app, server, wss, sessionStore, authService, campaignWorker: app.campaignWorker };
 }
 
 if (require.main === module) {
@@ -270,7 +274,10 @@ if (require.main === module) {
       if (connected) {
         console.log('🗄️ MongoDB connected for durable session & idempotency storage');
       }
-      const { server } = createTeleCoreServer();
+      const { server, campaignWorker } = createTeleCoreServer();
+      if (process.env.CAMPAIGN_WORKER_ENABLED !== 'false') {
+        campaignWorker.start();
+      }
       server.listen(PORT, '0.0.0.0', () => {
         const RAILWAY_STATIC_URL = process.env.RAILWAY_STATIC_URL;
         const RAILWAY_PUBLIC_DOMAIN = process.env.RAILWAY_PUBLIC_DOMAIN;

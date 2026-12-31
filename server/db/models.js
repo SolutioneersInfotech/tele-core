@@ -19,6 +19,8 @@ const voiceSessionSchema = new mongoose.Schema(
     agentVersion: { type: Number, default: null },
     contactId: { type: String, default: null, index: true },
     templateId: { type: String, default: null },
+    campaignId: { type: String, default: null, index: true },
+    recipientId: { type: String, default: null, index: true },
     toNumber: { type: String, default: null, index: true },
     fromNumber: { type: String, default: null },
     privateProvider: { type: Boolean, default: false },
@@ -194,6 +196,186 @@ const messageDispatchSchema = new mongoose.Schema(
   },
 );
 
+const campaignSchema = new mongoose.Schema(
+  {
+    campaignId: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    ownerUserId: { type: String, default: null, index: true },
+    createdByClientId: { type: String, default: 'tele-core-web' },
+    name: { type: String, required: true },
+    description: { type: String, default: '' },
+    status: {
+      type: String,
+      enum: ['draft', 'scheduled', 'running', 'paused', 'completed', 'cancelled', 'failed'],
+      default: 'draft',
+      index: true,
+    },
+    dryRun: { type: Boolean, default: false },
+    agentId: { type: String, default: null, index: true },
+    agentVersion: { type: Number, default: null },
+    agentSnapshot: { type: mongoose.Schema.Types.Mixed, default: null },
+    templateId: { type: String, default: null },
+    templateSnapshot: { type: mongoose.Schema.Types.Mixed, default: null },
+    providerRef: { type: String, default: null },
+    providerType: { type: String, default: null },
+    contactGroup: { type: String, default: null },
+    tags: { type: [String], default: [] },
+    variables: { type: mongoose.Schema.Types.Mixed, default: {} },
+    schedule: {
+      timezone: { type: String, default: 'Asia/Kolkata' },
+      startAt: { type: Date, default: null },
+      endAt: { type: Date, default: null },
+      callingWindows: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    },
+    limits: {
+      maxConcurrentCalls: { type: Number, default: 2 },
+      dailySpendLimitUsd: { type: Number, default: 25 },
+      campaignSpendLimitUsd: { type: Number, default: 50 },
+      maxCallDurationSeconds: { type: Number, default: 300 },
+    },
+    retryPolicy: {
+      maxRetries: { type: Number, default: 1 },
+      retryDelaySeconds: { type: Number, default: 300 },
+      retryOn: { type: [String], default: ['busy', 'no-answer', 'failed'] },
+    },
+    estimatedCost: { type: mongoose.Schema.Types.Mixed, default: null },
+    metrics: { type: mongoose.Schema.Types.Mixed, default: {} },
+    startedAt: { type: Date, default: null },
+    pausedAt: { type: Date, default: null },
+    completedAt: { type: Date, default: null },
+    cancelledAt: { type: Date, default: null },
+    lastError: { type: String, default: null },
+  },
+  {
+    timestamps: true,
+    collection: 'campaigns',
+  },
+);
+campaignSchema.index({ appId: 1, orgId: 1, status: 1, createdAt: -1 });
+campaignSchema.index({ status: 1, 'schedule.startAt': 1 });
+
+const campaignRecipientSchema = new mongoose.Schema(
+  {
+    recipientId: { type: String, required: true, unique: true, index: true },
+    campaignId: { type: String, required: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    contactId: { type: String, default: null },
+    name: { type: String, required: true },
+    phone: { type: String, required: true, index: true },
+    email: { type: String, default: null },
+    company: { type: String, default: null },
+    tags: { type: [String], default: [] },
+    variables: { type: mongoose.Schema.Types.Mixed, default: {} },
+    consentGranted: { type: Boolean, default: false },
+    status: {
+      type: String,
+      enum: [
+        'pending',
+        'queued',
+        'calling',
+        'retry_scheduled',
+        'ambiguous',
+        'completed',
+        'failed',
+        'skipped',
+        'opted_out',
+        'cancelled',
+      ],
+      default: 'pending',
+      index: true,
+    },
+    skipReason: { type: String, default: null },
+    lastError: { type: String, default: null },
+    attemptsCount: { type: Number, default: 0 },
+    maxRetries: { type: Number, default: 1 },
+    nextAttemptAt: { type: Date, default: null, index: true },
+    lastSessionId: { type: String, default: null },
+    lastProviderCallSid: { type: String, default: null },
+    lastCallStatus: { type: String, default: null },
+    outcome: { type: String, default: null },
+    durationSeconds: { type: Number, default: 0 },
+    estimatedCostUsd: { type: Number, default: 0 },
+    actualCostUsd: { type: Number, default: null },
+    currency: { type: String, default: 'USD' },
+    leaseOwner: { type: String, default: null },
+    leaseExpiresAt: { type: Date, default: null, index: true },
+    heartbeatAt: { type: Date, default: null },
+    claimedAt: { type: Date, default: null },
+  },
+  {
+    timestamps: true,
+    collection: 'campaign_recipients',
+  },
+);
+campaignRecipientSchema.index({ campaignId: 1, phone: 1 }, { unique: true });
+campaignRecipientSchema.index({ campaignId: 1, status: 1, nextAttemptAt: 1, leaseExpiresAt: 1 });
+
+const campaignAttemptSchema = new mongoose.Schema(
+  {
+    attemptId: { type: String, required: true, unique: true, index: true },
+    campaignId: { type: String, required: true, index: true },
+    recipientId: { type: String, required: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null },
+    attemptNumber: { type: Number, required: true },
+    status: {
+      type: String,
+      enum: [
+        'claiming',
+        'dispatched',
+        'in_progress',
+        'completed',
+        'failed',
+        'busy',
+        'no-answer',
+        'canceled',
+        'ambiguous',
+        'skipped',
+        'dry_run_completed',
+      ],
+      default: 'claiming',
+    },
+    voiceSessionId: { type: String, default: null },
+    providerCallSid: { type: String, default: null },
+    carrier: { type: String, default: null },
+    dryRun: { type: Boolean, default: false },
+    errorCode: { type: String, default: null },
+    errorMessage: { type: String, default: null },
+    reconciled: { type: Boolean, default: false },
+    reconciledAt: { type: Date, default: null },
+    durationSeconds: { type: Number, default: 0 },
+    estimatedCostUsd: { type: Number, default: 0 },
+    actualCostUsd: { type: Number, default: null },
+    currency: { type: String, default: 'USD' },
+    startedAt: { type: Date, default: Date.now },
+    endedAt: { type: Date, default: null },
+  },
+  {
+    timestamps: true,
+    collection: 'campaign_attempts',
+  },
+);
+campaignAttemptSchema.index({ campaignId: 1, recipientId: 1, attemptNumber: 1 });
+
+const suppressionEntrySchema = new mongoose.Schema(
+  {
+    suppressionId: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    phone: { type: String, required: true },
+    reason: { type: String, default: 'Do not call' },
+    source: { type: String, enum: ['manual', 'opt_out', 'dnc', 'api'], default: 'manual' },
+    createdByUserId: { type: String, default: null },
+  },
+  {
+    timestamps: true,
+    collection: 'suppression_entries',
+  },
+);
+suppressionEntrySchema.index({ appId: 1, orgId: 1, phone: 1 }, { unique: true });
+
 const VoiceSessionModel =
   mongoose.models.VoiceSession || mongoose.model('VoiceSession', voiceSessionSchema);
 const ConversationTurnModel =
@@ -208,6 +390,14 @@ const IdempotencyRecordModel =
   mongoose.models.IdempotencyRecord || mongoose.model('IdempotencyRecord', idempotencyRecordSchema);
 const MessageDispatchModel =
   mongoose.models.MessageDispatch || mongoose.model('MessageDispatch', messageDispatchSchema);
+const CampaignModel =
+  mongoose.models.Campaign || mongoose.model('Campaign', campaignSchema);
+const CampaignRecipientModel =
+  mongoose.models.CampaignRecipient || mongoose.model('CampaignRecipient', campaignRecipientSchema);
+const CampaignAttemptModel =
+  mongoose.models.CampaignAttempt || mongoose.model('CampaignAttempt', campaignAttemptSchema);
+const SuppressionEntryModel =
+  mongoose.models.SuppressionEntry || mongoose.model('SuppressionEntry', suppressionEntrySchema);
 
 module.exports = {
   VoiceSessionModel,
@@ -218,4 +408,8 @@ module.exports = {
   UsageMeterModel,
   IdempotencyRecordModel,
   MessageDispatchModel,
+  CampaignModel,
+  CampaignRecipientModel,
+  CampaignAttemptModel,
+  SuppressionEntryModel,
 };
