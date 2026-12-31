@@ -836,6 +836,16 @@ function createV1Router(deps = {}) {
           status: 'active',
         });
 
+        if (deps.onEvent) {
+          deps.onEvent('call.initiated', {
+            appId: updated.appId,
+            orgId: updated.orgId,
+            voiceSessionId: updated.voiceSessionId,
+            providerCallSid: updated.providerCallSid,
+            toNumber: updated.toNumber,
+          });
+        }
+
         return res.status(201).json({ ...formatSessionDto(updated), idempotentReplay: false });
       } catch (dialErr) {
         if (callResult) return res.status(502).json({ code: 'call_pending', message: 'Provider accepted this call. Check history before retrying.' });
@@ -1083,6 +1093,20 @@ function createV1Router(deps = {}) {
         }
         if (updated?.justEnded && deps.intelligenceService) {
           void deps.intelligenceService.processSessionIntelligence(updated).catch(() => {});
+        }
+        if (updated?.justEnded && deps.onEvent) {
+          deps.onEvent(updated.callStatus === 'completed' ? 'call.completed' : 'call.failed', {
+            appId: updated.appId,
+            orgId: updated.orgId,
+            voiceSessionId: updated.voiceSessionId,
+            callStatus: updated.callStatus,
+            durationSeconds: updated.durationSeconds || 0,
+          });
+          deps.onEvent('transcript.ready', {
+            appId: updated.appId,
+            orgId: updated.orgId,
+            voiceSessionId: updated.voiceSessionId,
+          });
         }
         return res.json(formatSessionDto(updated));
       } catch (err) {

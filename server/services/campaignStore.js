@@ -441,6 +441,28 @@ function createMemoryCampaignStore() {
       return campaignRecipients(campaignId).filter((r) => r.status === 'calling').length;
     },
 
+    async reserveCampaignConcurrency(campaignId, maxConcurrent) {
+      const c = campaigns.get(campaignId);
+      if (!c || c.status !== 'running') return false;
+      const cur = Number(c.activeCallsCount || 0);
+      if (cur >= maxConcurrent) return false;
+      c.activeCallsCount = cur + 1;
+      return true;
+    },
+
+    async releaseCampaignConcurrency(campaignId) {
+      const c = campaigns.get(campaignId);
+      if (!c) return;
+      c.activeCallsCount = Math.max(0, Number(c.activeCallsCount || 0) - 1);
+    },
+
+    async syncCampaignConcurrency(campaignId) {
+      const c = campaigns.get(campaignId);
+      if (!c) return;
+      const inFlight = campaignRecipients(campaignId).filter((r) => r.status === 'calling' || r.status === 'ambiguous').length;
+      c.activeCallsCount = inFlight;
+    },
+
     async getDailySpendUsd(appId, orgId, now = new Date()) {
       const dayPrefix = now.toISOString().slice(0, 10);
       let sum = 0;
@@ -794,6 +816,36 @@ function createMongoCampaignStore(models = {}) {
 
     async countActiveCampaignCalls(campaignId) {
       return Recipients.countDocuments({ campaignId, status: 'calling' });
+    },
+
+    async reserveCampaignConcurrency(campaignId, maxConcurrent) {
+      const updated = await Campaigns.findOneAndUpdate(
+        {
+          campaignId,
+          status: 'running',
+          $or: [{ activeCallsCount: { $exists: false } }, { activeCallsCount: { $lt: maxConcurrent } }],
+        },
+        { $inc: { activeCallsCount: 1 } },
+        { new: true },
+      ).lean();
+      return Boolean(updated);
+    },
+
+    async releaseCampaignConcurrency(campaignId) {
+      const updated = await Campaigns.findOneAndUpdate(
+        { campaignId, activeCallsCount: { $gt: 0 } },
+        { $inc: { activeCallsCount: -1 } },
+        { new: true },
+      ).lean();
+      return Boolean(updated);
+    },
+
+    async syncCampaignConcurrency(campaignId) {
+      const inFlight = await Recipients.countDocuments({
+        campaignId,
+        status: { $in: ['calling', 'ambiguous'] },
+      });
+      await Campaigns.updateOne({ campaignId }, { $set: { activeCallsCount: inFlight } });
     },
 
     async getDailySpendUsd(appId, orgId, now = new Date()) {

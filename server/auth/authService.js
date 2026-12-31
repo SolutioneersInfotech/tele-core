@@ -161,12 +161,23 @@ function createAuthService(overrides = {}) {
       if (rawApiKey) {
         try {
           const apiKeySvc = overrides.apiKeyService || require('../services/apiKeyService').defaultApiKeyService;
-          const { claims, authContext } = await apiKeySvc.verifyApiKey(rawApiKey, options);
+          const { claims, authContext, rateLimit } = await apiKeySvc.verifyApiKey(rawApiKey, options);
+          if (rateLimit) {
+            res.setHeader('X-RateLimit-Limit', String(rateLimit.limit));
+            res.setHeader('X-RateLimit-Remaining', String(rateLimit.remaining));
+            res.setHeader('X-RateLimit-Reset', String(rateLimit.resetAtEpochSeconds));
+          }
           req.auth = claims;
           req.authContext = authContext;
           return next();
         } catch (err) {
           if (err instanceof AuthPolicyError) {
+            if (err.rateLimit) {
+              res.setHeader('X-RateLimit-Limit', String(err.rateLimit.limit));
+              res.setHeader('X-RateLimit-Remaining', '0');
+              res.setHeader('X-RateLimit-Reset', String(err.rateLimit.resetAtEpochSeconds));
+              res.setHeader('Retry-After', String(err.rateLimit.retryAfterSeconds));
+            }
             return res.status(err.status).json({ code: err.code, message: err.message });
           }
           return res.status(401).json({ code: 'invalid_api_key', message: 'Invalid or expired API key' });

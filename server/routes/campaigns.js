@@ -557,7 +557,7 @@ function mountCampaignRoutes(router, deps = {}) {
       });
       updated = await campaignStore.refreshCampaignMetrics(campaign.campaignId);
       if (campaignWorker && req.body?.runImmediateTick !== false) {
-        await campaignWorker.tick(now).catch(() => {});
+        await campaignWorker.tick(new Date()).catch(() => {});
         updated = await campaignStore.getCampaign(campaign.campaignId, req.authContext);
       }
       res.json({ ...updated, preflight });
@@ -726,6 +726,7 @@ function mountCampaignRoutes(router, deps = {}) {
           await saasStore.releaseCallSlot(campaign.appId, campaign.orgId, 0, resolution !== 'completed');
         }
       }
+      await campaignStore.releaseCampaignConcurrency?.(campaign.campaignId);
       await campaignStore.refreshCampaignMetrics(campaign.campaignId);
       res.json(updatedRec);
     } catch (err) {

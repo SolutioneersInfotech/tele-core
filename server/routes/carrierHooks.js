@@ -36,10 +36,13 @@ module.exports = (router,deps) => {
           if (!['answer','turn'].includes(step) || s.status==='ended') return deny();
           if (!await phoneVault.claim(id,req.get('X-Plivo-Signature-V3-Nonce'))) return deny();
           const engine=deps.conversationEngine || createConversationEngine(deps);
-          const agent=s.agentId ? await saas.getAgent(s.agentId) : null;
-          const template=s.templateId ? await saas.getTemplate(s.templateId) : null;
+          const agent=s.metadata?.agentSnapshot || (s.agentId ? await saas.getAgent(s.agentId) : null);
+          const template=s.metadata?.templateSnapshot || (s.templateId ? await saas.getTemplate(s.templateId) : null);
           const args={session:{...s,remoteSpeech:true},agent,template};
           await store.updateSession(id,{carrierLeg,callStatus:'in-progress'});
+          if (step==='answer' && deps.onEvent) {
+            deps.onEvent('call.answered',{appId:s.appId,orgId:s.orgId,voiceSessionId:id,campaignId:s.campaignId,toNumber:s.toNumber});
+          }
           const turn=step==='answer' ? await engine.startSessionGreeting(args)
             : await engine.processTurn({...args,userText:req.body.Speech || ''});
           if (turn.action==='hangup' && turn.outcome) await store.updateSession(id,{outcome:turn.outcome});
@@ -69,6 +72,12 @@ module.exports = (router,deps) => {
         if (deps.intelligenceService) {
           const latestForIntel = await store.getSession(id);
           void deps.intelligenceService.processSessionIntelligence(latestForIntel || ended).catch(() => {});
+        }
+        if (deps.onEvent) {
+          deps.onEvent(callStatus==='completed' ? 'call.completed' : 'call.failed',{
+            appId:s.appId,orgId:s.orgId,voiceSessionId:id,campaignId:s.campaignId,callStatus,durationSeconds
+          });
+          deps.onEvent('transcript.ready',{appId:s.appId,orgId:s.orgId,voiceSessionId:id,campaignId:s.campaignId});
         }
       }
       if (ended?.justEnded && carrierLeg) {

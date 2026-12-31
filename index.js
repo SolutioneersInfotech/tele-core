@@ -145,7 +145,7 @@ function createTeleCoreServer(deps = {}) {
   });
 
   const browserChannel = require('./server/browserChannel').createBrowserChannel({
-    sessionStore, saasStore, conversationEngine,
+    sessionStore, saasStore, conversationEngine, intelligenceService: app.intelligenceService,
   });
   wss.on('connection', (ws, _req, context) => {
     const session = context.session;
