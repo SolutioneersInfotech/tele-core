@@ -438,6 +438,9 @@ function mountInboundCarrierHooks(router, deps = {}) {
     }
 
     if (status === 'completed' || status === 'answered') {
+      if (session) {
+        await sessionStore.terminateSession(session.voiceSessionId, { callStatus: 'completed', outcome: 'transferred' });
+      }
       twiml.hangup();
       return res.type('text/xml').send(twiml.toString());
     }
@@ -456,13 +459,23 @@ function mountInboundCarrierHooks(router, deps = {}) {
     }
 
     if (fallback === 'voicemail') {
-      twiml.say({ language: lang }, 'No agent is available right now. Please leave a message after the tone or try again later. Goodbye.');
+      twiml.say({ language: lang }, 'No agent is available right now. Please leave a message after the tone.');
+      twiml.record({ maxLength: 120, playBeep: true });
+      if (session) {
+        await sessionStore.terminateSession(session.voiceSessionId, { callStatus: 'completed', outcome: 'voicemail' });
+      }
       twiml.hangup();
       return res.type('text/xml').send(twiml.toString());
     }
 
     // callback_request: ONLY announce callback logged if persistence actually succeeds
     const persisted = session ? await persistCallbackFallback(session, numCfg, intelligenceService) : false;
+    if (session) {
+      await sessionStore.terminateSession(session.voiceSessionId, {
+        callStatus: 'completed',
+        outcome: persisted ? 'callback_requested' : 'transfer_failed',
+      });
+    }
     if (persisted) {
       twiml.say({ language: lang }, 'No agent is available right now. We have logged a callback request for you. Goodbye.');
     } else {
@@ -579,9 +592,13 @@ function mountInboundCarrierHooks(router, deps = {}) {
           await sessionStore.updateSession(session.voiceSessionId, { agentId: authorizedAgent.agentId });
         }
 
+        const nextLang = matched.language || session.language || numCfg.defaultLanguage || 'en-IN';
+        if (matched.language) {
+          await sessionStore.updateSession(session.voiceSessionId, { language: matched.language });
+        }
         const turnUrl = xmlEscape(`${base}/api/inbound/plivo/ivr?sessionId=${encodeURIComponent(session.voiceSessionId)}&mode=turn`);
         return res.type('text/xml').send(
-          `<Response><GetInput action="${turnUrl}" method="POST" inputType="speech"><Speak language="${lang}">${xmlEscape(numCfg.greeting)}</Speak></GetInput><Hangup/></Response>`,
+          `<Response><GetInput action="${turnUrl}" method="POST" inputType="speech"><Speak language="${xmlEscape(nextLang)}">${xmlEscape(numCfg.greeting)}</Speak></GetInput><Hangup/></Response>`,
         );
       }
 
@@ -627,9 +644,10 @@ function mountInboundCarrierHooks(router, deps = {}) {
       if (!authed) return res.sendStatus(403);
 
       const status = String(req.body?.DialStatus || req.body?.DialBLegStatus || '').toLowerCase();
-      const lang = xmlEscape(numCfg.defaultLanguage || 'en-IN');
+      const lang = xmlEscape(session.language || numCfg.defaultLanguage || 'en-IN');
       await sessionStore.updateSession(session.voiceSessionId, { transferStatus: status || 'failed' });
       if (status === 'completed' || status === 'answered') {
+        await sessionStore.terminateSession(session.voiceSessionId, { callStatus: 'completed', outcome: 'transferred' });
         return res.type('text/xml').send('<Response><Hangup/></Response>');
       }
       const fallback = numCfg.transferRules?.fallbackAction || 'callback_request';
@@ -640,7 +658,17 @@ function mountInboundCarrierHooks(router, deps = {}) {
           `<Response><GetInput action="${turnUrl}" method="POST" inputType="speech"><Speak language="${lang}">Our team is unavailable right now, but I can still help you here.</Speak></GetInput><Hangup/></Response>`,
         );
       }
+      if (fallback === 'voicemail') {
+        await sessionStore.terminateSession(session.voiceSessionId, { callStatus: 'completed', outcome: 'voicemail' });
+        return res.type('text/xml').send(
+          `<Response><Speak language="${lang}">No agent is available right now. Please leave a message after the tone.</Speak><Record maxLength="120" playBeep="true"/><Hangup/></Response>`,
+        );
+      }
       const persisted = fallback === 'callback_request' ? await persistCallbackFallback(session, numCfg, intelligenceService) : false;
+      await sessionStore.terminateSession(session.voiceSessionId, {
+        callStatus: 'completed',
+        outcome: persisted ? 'callback_requested' : 'transfer_failed',
+      });
       const msg = persisted
         ? 'No agent is available right now. We have logged a callback request for you. Goodbye.'
         : 'No agent is available right now. Please try calling again later. Goodbye.';
