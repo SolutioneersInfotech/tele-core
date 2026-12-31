@@ -1277,6 +1277,13 @@ function createV1Router(deps = {}) {
     handleRouteError,
   });
 
+  const { mountRbacRoutes } = require('./rbac');
+  mountRbacRoutes(router, {
+    authService,
+    rbacService: deps.rbacService,
+    handleRouteError,
+  });
+
   return router;
 }
 

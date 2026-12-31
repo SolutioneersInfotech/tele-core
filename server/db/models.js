@@ -1001,6 +1001,110 @@ const WorkflowModel =
 const WorkflowExecutionModel =
   mongoose.models.WorkflowExecution || mongoose.model('WorkflowExecution', workflowExecutionSchema);
 
+// --- TC-11: Team Management, RBAC & Governance Audit Logs ---
+const organizationSchema = new mongoose.Schema(
+  {
+    orgId: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    name: { type: String, required: true },
+    slug: { type: String, default: null },
+    domain: { type: String, default: null },
+    timezone: { type: String, default: 'Asia/Kolkata' },
+    defaultVisibility: { type: String, enum: ['private', 'team', 'organization'], default: 'organization' },
+    settings: { type: mongoose.Schema.Types.Mixed, default: {} },
+  },
+  { timestamps: true, collection: 'organizations' },
+);
+
+const orgMemberSchema = new mongoose.Schema(
+  {
+    memberId: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, required: true, index: true },
+    userId: { type: String, required: true, index: true },
+    email: { type: String, default: null },
+    displayName: { type: String, default: null },
+    role: {
+      type: String,
+      enum: ['owner', 'administrator', 'manager', 'campaign_operator', 'agent_designer', 'analyst', 'billing_manager', 'viewer'],
+      default: 'viewer',
+    },
+    customPermissions: { type: [String], default: [] },
+    teamIds: { type: [String], default: [] },
+    status: { type: String, enum: ['active', 'suspended', 'removed'], default: 'active', index: true },
+    invitedBy: { type: String, default: null },
+    joinedAt: { type: Date, default: Date.now },
+  },
+  { timestamps: true, collection: 'org_members' },
+);
+orgMemberSchema.index({ appId: 1, orgId: 1, userId: 1 }, { unique: true });
+
+const orgInvitationSchema = new mongoose.Schema(
+  {
+    invitationId: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, required: true, index: true },
+    email: { type: String, required: true, index: true },
+    role: {
+      type: String,
+      enum: ['owner', 'administrator', 'manager', 'campaign_operator', 'agent_designer', 'analyst', 'billing_manager', 'viewer'],
+      default: 'viewer',
+    },
+    teamIds: { type: [String], default: [] },
+    tokenHash: { type: String, required: true, unique: true, index: true },
+    status: { type: String, enum: ['pending', 'accepted', 'revoked', 'expired'], default: 'pending', index: true },
+    invitedBy: { type: String, required: true },
+    expiresAt: { type: Date, required: true },
+    acceptedBy: { type: String, default: null },
+    acceptedAt: { type: Date, default: null },
+  },
+  { timestamps: true, collection: 'org_invitations' },
+);
+
+const teamSchema = new mongoose.Schema(
+  {
+    teamId: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, required: true, index: true },
+    name: { type: String, required: true },
+    description: { type: String, default: '' },
+    leadUserId: { type: String, default: null },
+    memberUserIds: { type: [String], default: [] },
+    resourceGrants: { type: [mongoose.Schema.Types.Mixed], default: [] },
+  },
+  { timestamps: true, collection: 'teams' },
+);
+teamSchema.index({ appId: 1, orgId: 1, name: 1 });
+
+const auditLogSchema = new mongoose.Schema(
+  {
+    auditId: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    actorUserId: { type: String, default: null, index: true },
+    actorType: { type: String, enum: ['user', 'api_key', 'service', 'system'], default: 'user' },
+    action: { type: String, required: true, index: true },
+    resourceType: { type: String, required: true, index: true },
+    resourceId: { type: String, default: null },
+    result: { type: String, enum: ['success', 'denied', 'failed'], default: 'success' },
+    correlationId: { type: String, default: null, index: true },
+    metadata: { type: mongoose.Schema.Types.Mixed, default: {} },
+  },
+  { timestamps: { createdAt: true, updatedAt: false }, collection: 'audit_logs' },
+);
+auditLogSchema.index({ appId: 1, orgId: 1, createdAt: -1 });
+
+const OrganizationModel =
+  mongoose.models.Organization || mongoose.model('Organization', organizationSchema);
+const OrgMemberModel =
+  mongoose.models.OrgMember || mongoose.model('OrgMember', orgMemberSchema);
+const OrgInvitationModel =
+  mongoose.models.OrgInvitation || mongoose.model('OrgInvitation', orgInvitationSchema);
+const TeamModel =
+  mongoose.models.Team || mongoose.model('Team', teamSchema);
+const AuditLogModel =
+  mongoose.models.AuditLog || mongoose.model('AuditLog', auditLogSchema);
+
 module.exports = {
   VoiceSessionModel,
   ConversationTurnModel,
@@ -1032,4 +1136,9 @@ module.exports = {
   CommunicationTemplateModel,
   WorkflowModel,
   WorkflowExecutionModel,
+  OrganizationModel,
+  OrgMemberModel,
+  OrgInvitationModel,
+  TeamModel,
+  AuditLogModel,
 };
