@@ -71,4 +71,4 @@ function registry(adapters, defaultId) {
     },
   };
 }
-module.exports = { phoneProviders: registry([twilio], 'twilio'), registry, verifyNumber, callbackReady };
+module.exports = { phoneProviders: registry([twilio, require('./carriers').exotel, require('./carriers').plivo], 'twilio'), registry, verifyNumber, callbackReady };

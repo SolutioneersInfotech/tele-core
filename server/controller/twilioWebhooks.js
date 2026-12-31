@@ -227,6 +227,15 @@ function createTwilioWebhookHandlers(deps = {}) {
         });
         if (ended?.justEnded) {
           await saasStore.releaseCallSlot(session.appId, session.orgId, durationSeconds);
+          if (session.carrier === 'twilio' && session.providerCallSid) {
+            const credentials = session.privateProvider
+              ? await require('../services/phoneVault').phoneVault.callback(session.voiceSessionId).catch(()=>null)
+              : {accountSid:process.env.TWILIO_ACCOUNT_SID,authToken:process.env.TWILIO_AUTH_TOKEN};
+            if (credentials?.authToken) {
+              const row = await require('../services/carriers').detail({...credentials,provider:'twilio'},session.providerCallSid).catch(()=>null);
+              if (row?.carrierCost) await sessionStore.updateSession(session.voiceSessionId,{carrierCost:row.carrierCost});
+            }
+          }
         }
       } else if (['queued', 'initiated', 'ringing', 'in-progress'].includes(rawStatus)) {
         await sessionStore.updateSession(session.voiceSessionId, {

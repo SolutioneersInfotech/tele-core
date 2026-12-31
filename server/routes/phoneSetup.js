@@ -20,6 +20,13 @@ function mountPhoneSetup(router, authService, vault = phoneVault) {
       }
     };
   }
+  router.post('/telephony/accounts', auth, endpoint(async ctx => ({ accounts: await vault.accounts(ctx) })));
+  router.post('/telephony/check', auth, endpoint(async (ctx,{ref}) => {
+    const c = await vault.resolve(ctx,ref);
+    const { phoneProviders, callbackReady } = require('../services/phoneProviders');
+    if (c) await phoneProviders.resolve(c.provider).verify(c);
+    return { ...vault.describe(c), callbackReady:callbackReady() };
+  }));
   router.post('/telephony/status', auth, endpoint(async (ctx, { ref }) => vault.describe(await vault.resolve(ctx, ref))));
   router.post('/telephony/connect', auth, endpoint((ctx, body) => vault.save(ctx, body)));
   router.post('/telephony/disconnect', auth, endpoint(async (ctx, { ref }) => {

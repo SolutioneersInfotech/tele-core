@@ -10,6 +10,7 @@ function createLegacyApiRouter(deps = {}) {
   const authService = deps.authService || defaultAuthService;
   const webhooks = createTwilioWebhookHandlers(deps);
   const router = express.Router();
+  require('./routes/carrierHooks')(router, deps);
   const verify = (req, res, next) => verifyTwilioWebhook(req, res, next, deps.sessionStore);
 
   router.post(

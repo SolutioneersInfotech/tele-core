@@ -80,3 +80,53 @@ test('provider registry dispatches trusted adapters and rejects unregistered nam
   assert.equal(result.voiceUrl, 'https://example.org/api/twilio/voice?sessionId=vs_one');
   assert.equal(result.to, input.from);
 });
+
+test('saved accounts stay scoped and carrier requests use fixed hosts', async () => {
+  const {plivo,exotel,detail}=require('../server/services/carriers');
+  const rows=new Map();
+  const vault=createVault(async()=>({
+    findOne:q=>rows.get(q._id), replaceOne:(q,row)=>rows.set(q._id,row),
+    find:q=>({limit:()=>({toArray:()=>[...rows.values()].filter(r=>r.owner===q.owner)})}),
+  }),async()=>{});
+  for (const adapter of [plivo,exotel]) {
+    const status=await vault.save(ctx,{...input,provider:adapter.id,flowId:'12',region:'in',mode:'database',label:adapter.id});
+    const credentials=await vault.resolve(ctx,status.ref);
+    assert.equal(status.expiresAt,null);
+    const result=await adapter.dial(null,{credentials,publicBase:'https://example.org',id:'vs_1',to:input.from,timeLimit:30},async(url,opts)=>{
+      assert.equal(new URL(url).hostname,adapter===plivo?'api.plivo.com':'api.in.exotel.com');
+      assert.equal(opts.redirect,'error');
+      return {ok:true,json:()=>({request_uuid:'p1',Call:{Sid:'e1'}})};
+    });
+    assert.equal(result.providerCallSid,adapter===plivo?'p1':'e1');
+  }
+  assert.equal((await vault.accounts(ctx)).length,2);
+  assert.deepEqual(await vault.accounts({...ctx,userId:'other'}),[]);
+  const record=await detail(input,'CA1',async()=>({ok:true,json:()=>({sid:'CA1',price:'-0.03',price_unit:'USD'})}));
+  assert.deepEqual(record.carrierCost,{amount:0.03,currency:'USD'});
+});
+
+test('Plivo checks signatures and retains opt-out before hangup', async t => {
+  const { phoneVault }=require('../server/services/phoneVault');
+  const c={provider:'plivo',authToken:'dummy-test-token'};
+  t.mock.method(phoneVault,'callback',async()=>c);
+  t.mock.method(phoneVault,'claim',async()=>true);
+  const s={carrier:'plivo',providerCallSid:'request',privateProvider:true,carrierLeg:'leg'};
+  let handler,output;
+  require('../server/routes/carrierHooks')({post:(path,parser,fn)=>{handler=fn;}},{
+    sessionStore:{getSession:async()=>s,updateSession:async(id,patch)=>Object.assign(s,patch)},
+    conversationEngine:{processTurn:async()=>({reply:'Goodbye',action:'hangup',outcome:'opted_out'})},
+  });
+  const originalUrl='/api/carriers/plivo/vs_one/turn';
+  const headers={'X-Plivo-Signature-V3-Nonce':'123'};
+  const req={params:{id:'vs_one',provider:'plivo',step:'turn'},originalUrl,
+    body:{Speech:'stop',CallUUID:'leg'},get:name=>headers[name]};
+  const res={sendStatus:code=>{output=code;},type:()=>res,send:data=>{output=data;}};
+  await handler(req,res);
+  assert.equal(output,403);
+  const base=require('../server/services/telephonyService').resolvePublicBaseUrl();
+  headers['X-Plivo-Signature-V3']=require('node:crypto').createHmac('sha256',c.authToken)
+    .update(base+originalUrl+'.CallUUIDlegSpeechstop.123').digest('base64');
+  await handler(req,res);
+  assert.match(output,/<Hangup/);
+  assert.equal(s.outcome,'opted_out');
+});

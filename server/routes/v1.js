@@ -33,6 +33,7 @@ function formatSessionDto(session) {
     templateId: session.templateId ?? null,
     toNumber: session.toNumber ?? null,
     providerCallSid: session.providerCallSid ?? null,
+    carrier: session.carrier, carrierCost: session.carrierCost,
     isTestCall: Boolean(session.isTestCall),
     callStatus: session.callStatus || session.status || 'created',
     status: session.status,
@@ -310,6 +311,9 @@ function createV1Router(deps = {}) {
           saasStore.listTemplates(req.authContext),
         ]);
 
+        const savedPhones = req.authContext.flow === 'user' && vault.accounts
+          ? await vault.accounts(req.authContext).catch(() => []) : [];
+        const connected = [...new Set([...savedPhones.map(a => a.provider), ...(isTwilioConfigured() ? ['twilio'] : [])])];
         const { totalCalls: total = 0, completedCalls = 0, failedCalls = 0, activeCalls = 0, seconds = 0 } = counts;
         const successRate = total ? Number(((completedCalls / total) * 100).toFixed(1)) : 0;
         const avgDurationSeconds = total ? Math.round(seconds / total) : 0;
@@ -330,7 +334,7 @@ function createV1Router(deps = {}) {
           recentCalls: items.slice(0, 10).map(formatSessionDto),
           providers: {
             ...getProviderStatuses(ttsService),
-            telephony: { twilioConfigured: vault.describe(await vault.resolve(req.authContext).catch(() => null)).configured },
+            telephony: { twilioConfigured: connected.includes('twilio'), connected },
           },
         });
       } catch (err) {
@@ -780,6 +784,7 @@ function createV1Router(deps = {}) {
         subjectUserId: contact?.contactId || req.authContext.userId,
         createdByClientId: req.authContext.clientId,
         privateProvider: Boolean(credentials),
+        carrier: adapter.id,
         direction: 'outbound',
         agentId: agent?.agentId || null,
         agentVersion: agent?.version || null,
@@ -1025,6 +1030,18 @@ function createV1Router(deps = {}) {
 
         const requestedOrgId = req.query.orgId;
         assertSessionAccess(req.authContext, session, { requestedOrgId });
+        if (req.query.refreshCost === '1' && session.status === 'ended' && session.carrier && !session.carrierCost) {
+          const c = session.privateProvider ? await vault.callback(session.voiceSessionId) :
+            {provider:'twilio',accountSid:process.env.TWILIO_ACCOUNT_SID,authToken:process.env.TWILIO_AUTH_TOKEN};
+          if (c) {
+            const id = session.carrier === 'plivo' ? session.carrierLeg : session.providerCallSid;
+            const row = await require('../services/carriers').detail({...c,provider:session.carrier},id).catch(()=>null);
+            if (row?.carrierCost) {
+              session.carrierCost = row.carrierCost;
+              await sessionStore.updateSession(session.voiceSessionId,{carrierCost:row.carrierCost});
+            }
+          }
+        }
         return res.json(formatSessionDto(session));
       } catch (err) {
         return handleRouteError(res, err, 'Failed to fetch voice session');
