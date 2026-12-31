@@ -1,5 +1,20 @@
+function sessionVariables(agent, session) {
+  const input = session?.metadata?.variables;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+  const fields = {};
+  const template = (agent?.greeting || '') + ' ' + (agent?.systemPrompt || '');
+  for (const [, key] of template.matchAll(/{{\s*([a-z][\w-]{0,47})\s*}}/gi)) {
+    if (Object.keys(fields).length >= 32) break;
+    if (!(key in Object.prototype) && Object.hasOwn(input, key) &&
+        ['string', 'number', 'boolean'].includes(typeof input[key])) {
+      fields[key] = String(input[key]).slice(0, 256);
+    }
+  }
+  return fields;
+}
+
 function render(text, agent, session) {
-  const values = { ...agent?.variables, ...session?.metadata?.variables };
+  const values = { ...agent?.variables, ...sessionVariables(agent, session) };
   return text.replace(/{{\s*([\w-]+)\s*}}/g, (_, key) =>
     Object.hasOwn(values, key) && ['string','number','boolean'].includes(typeof values[key])
       ? String(values[key]).slice(0, 256) : '');
@@ -45,4 +60,4 @@ function normalize(result) {
   };
 }
 
-module.exports = { render, detectLanguage, retrieve, normalize };
+module.exports = { sessionVariables, render, detectLanguage, retrieve, normalize };

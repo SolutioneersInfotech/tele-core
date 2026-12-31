@@ -89,3 +89,15 @@ test('provider adapters use isolated credentials and reject insecure compatible 
   await assert.rejects(send('other'));
   assert.equal(calls.length, 3);
 });
+
+test('only referenced session values go to the model and never as system instructions', async () => {
+  let request;
+  const { engine, session } = setup(async req => { request = req; return { reply: 'hi' }; });
+  const agent = { greeting: 'Welcome {{name}}', systemPrompt: 'Contact {{name}}' };
+  session.metadata = { variables: { name: 'Guest', unreferenced: 'not-for-model' } };
+  assert.equal((await engine.startSessionGreeting({ session, agent })).text, 'Welcome Guest');
+  await engine.processTurn({ session, agent, userText: 'hello' });
+  assert.match(request.history[0].text, /Guest/);
+  assert.doesNotMatch(request.systemPrompt, /Guest/);
+  assert.doesNotMatch(JSON.stringify(request), /not-for-model/);
+});

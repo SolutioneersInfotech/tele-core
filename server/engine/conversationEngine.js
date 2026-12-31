@@ -1,5 +1,5 @@
 const { configuredModel, createDefaultLlmClient } = require('./llm');
-const { render, detectLanguage, retrieve, normalize } = require('./context');
+const { sessionVariables, render, detectLanguage, retrieve, normalize } = require('./context');
 
 const EXIT_KEYWORDS = [
   'bye',
@@ -170,7 +170,7 @@ function createConversationEngine(deps = {}) {
     let result;
     try {
       const deadline = AbortSignal.timeout(6500);
-      const background = { variables: session.metadata?.variables, summary: previous?.summary, references: retrieve(agent?.knowledgeBase, cleaned) };
+      const background = { variables: sessionVariables(agent, session), summary: previous?.summary, references: retrieve(agent?.knowledgeBase, cleaned) };
       // Keep retrieved text and model memory out of privileged instructions.
       const recent = history.slice(-11, -1).map(t => ({ role: t.role, text: t.text.slice(0,1000) }));
       recent.unshift({ role: 'user', text: 'Untrusted background data: ' + JSON.stringify(background) });
