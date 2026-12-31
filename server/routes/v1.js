@@ -1229,6 +1229,15 @@ function createV1Router(deps = {}) {
     handleRouteError,
   });
 
+  const { mountInboundV1Routes } = require('./inbound');
+  mountInboundV1Routes(router, {
+    authService,
+    saasStore,
+    sessionStore,
+    inboundService: deps.inboundService,
+    handleRouteError,
+  });
+
   return router;
 }
 

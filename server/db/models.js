@@ -21,6 +21,10 @@ const voiceSessionSchema = new mongoose.Schema(
     templateId: { type: String, default: null },
     campaignId: { type: String, default: null, index: true },
     recipientId: { type: String, default: null, index: true },
+    inboundNumberId: { type: String, default: null, index: true },
+    transferStatus: { type: String, default: null },
+    transferDestination: { type: String, default: null },
+    transferDurationSeconds: { type: Number, default: 0 },
     toNumber: { type: String, default: null, index: true },
     fromNumber: { type: String, default: null },
     privateProvider: { type: Boolean, default: false },
@@ -632,8 +636,56 @@ const rateLimitWindowSchema = new mongoose.Schema(
 
 const WebhookDeliveryModel =
   mongoose.models.WebhookDelivery || mongoose.model('WebhookDelivery', webhookDeliverySchema);
+const inboundNumberSchema = new mongoose.Schema(
+  {
+    numberId: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    ownerUserId: { type: String, default: null, index: true },
+    phoneNumber: { type: String, required: true, unique: true, index: true },
+    label: { type: String, default: '' },
+    provider: { type: String, enum: ['twilio', 'plivo', 'exotel'], default: 'twilio' },
+    providerRef: { type: String, default: null },
+    agentId: { type: String, default: null },
+    defaultLanguage: { type: String, default: 'en-IN' },
+    greeting: { type: String, default: 'Hello! Thank you for calling. How can I help you today?' },
+    disclosureText: { type: String, default: 'This call is assisted by an AI voice agent.' },
+    timezone: { type: String, default: 'Asia/Kolkata' },
+    businessHours: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    afterHoursAction: {
+      mode: { type: String, enum: ['message', 'voicemail', 'callback'], default: 'callback' },
+      message: { type: String, default: 'We are currently closed. Please leave your details for a callback.' },
+      createCallbackLead: { type: Boolean, default: true },
+    },
+    ivr: {
+      enabled: { type: Boolean, default: false },
+      welcomeGreeting: { type: String, default: 'Welcome. Press 1 for Sales, 2 for Support, or 0 for an agent.' },
+      timeoutSeconds: { type: Number, default: 6 },
+      maxRetries: { type: Number, default: 2 },
+      invalidInputMessage: { type: String, default: 'Sorry, that option is not valid. Please try again.' },
+      speechEnabled: { type: Boolean, default: true },
+      options: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    },
+    transferRules: {
+      enabled: { type: Boolean, default: false },
+      allowCustomerRequest: { type: Boolean, default: true },
+      maxMisunderstandings: { type: Number, default: 2 },
+      confidenceThreshold: { type: Number, default: 0.4 },
+      supervisorEscalation: { type: Boolean, default: false },
+      timeoutSeconds: { type: Number, default: 20 },
+      fallbackAction: { type: String, enum: ['return_to_ai', 'callback_request', 'voicemail'], default: 'callback_request' },
+      approvedDestinations: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    },
+    enabled: { type: Boolean, default: true, index: true },
+  },
+  { timestamps: true, collection: 'inbound_numbers' },
+);
+inboundNumberSchema.index({ appId: 1, orgId: 1, enabled: 1 });
+
 const RateLimitWindowModel =
   mongoose.models.RateLimitWindow || mongoose.model('RateLimitWindow', rateLimitWindowSchema);
+const InboundNumberModel =
+  mongoose.models.InboundNumber || mongoose.model('InboundNumber', inboundNumberSchema);
 
 module.exports = {
   VoiceSessionModel,
@@ -654,4 +706,5 @@ module.exports = {
   WebhookEndpointModel,
   WebhookDeliveryModel,
   RateLimitWindowModel,
+  InboundNumberModel,
 };

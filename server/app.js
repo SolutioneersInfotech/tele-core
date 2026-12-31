@@ -18,6 +18,7 @@ const { createCampaignWorker } = require('./services/campaignWorker');
 const { defaultIntelligenceStore, createCallIntelligenceService } = require('./services/callIntelligence');
 const { defaultApiKeyService } = require('./services/apiKeyService');
 const { defaultWebhookService } = require('./services/webhookService');
+const { defaultInboundStore, createInboundService } = require('./services/inboundService');
 
 function createApp(deps = {}) {
   const authService = deps.authService || defaultAuthService;
@@ -29,6 +30,7 @@ function createApp(deps = {}) {
   const intelligenceStore = deps.intelligenceStore || defaultIntelligenceStore;
   const apiKeyService = deps.apiKeyService || defaultApiKeyService;
   const webhookService = deps.webhookService || defaultWebhookService;
+  const inboundStore = deps.inboundStore || defaultInboundStore;
   const emitEvent = (eventType, payload) => {
     if (deps.onEvent) deps.onEvent(eventType, payload);
     void webhookService.enqueueEvent(eventType, payload).catch(() => {});
@@ -153,9 +155,17 @@ function createApp(deps = {}) {
     sttLogic.getTranscriptions,
   );
 
+  const inboundService =
+    deps.inboundService ||
+    createInboundService({
+      store: inboundStore,
+      saasStore,
+      sessionStore,
+      intelligenceService,
+    });
   app.use(
     '/api/v1',
-    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, onEvent: emitEvent, vault: deps.vault }),
+    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, inboundService, onEvent: emitEvent, vault: deps.vault }),
   );
   app.use(
     '/api',
@@ -166,6 +176,7 @@ function createApp(deps = {}) {
       ttsService,
       campaignWorker,
       intelligenceService,
+      inboundService,
       onEvent: emitEvent,
       conversationEngine: deps.conversationEngine,
     }),

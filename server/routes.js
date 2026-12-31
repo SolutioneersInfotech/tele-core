@@ -48,6 +48,9 @@ function createLegacyApiRouter(deps = {}) {
     playRecording,
   );
 
+  const { mountInboundCarrierHooks } = require('./routes/inbound');
+  mountInboundCarrierHooks(router, deps);
+
   return router;
 }
 

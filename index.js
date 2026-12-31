@@ -77,6 +77,8 @@ function createTeleCoreServer(deps = {}) {
     intelligenceService: deps.intelligenceService,
     apiKeyService: deps.apiKeyService,
     webhookService: deps.webhookService,
+    inboundStore: deps.inboundStore,
+    inboundService: deps.inboundService,
     vault: deps.vault,
     phoneProviders: deps.phoneProviders,
     conversationEngine,
