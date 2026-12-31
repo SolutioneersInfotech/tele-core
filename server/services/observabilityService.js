@@ -165,8 +165,11 @@ function createObservabilityService(deps = {}) {
       };
     }
 
+    const activeFilter = { status: 'active' };
+    if (context.appId) activeFilter.appId = context.appId;
+    if (context.orgId !== undefined) activeFilter.orgId = context.orgId;
     const activeCalls = context.sessionStore
-      ? ((await context.sessionStore.listSessions({ status: 'active' }, { limit: 100, offset: 0 }).catch(() => ({ total: 0 }))).total || 0)
+      ? ((await context.sessionStore.listSessions(activeFilter, { limit: 100, offset: 0 }).catch(() => ({ total: 0 }))).total || 0)
       : 0;
 
     return {

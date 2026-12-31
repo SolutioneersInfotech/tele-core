@@ -319,11 +319,16 @@ if (require.main === module) {
         const forceExit = setTimeout(() => process.exit(1), 15000);
         if (typeof forceExit.unref === 'function') forceExit.unref();
         try {
-          if (typeof campaignWorker.stop === 'function') campaignWorker.stop();
-          if (typeof webhookService.stop === 'function') webhookService.stop();
-          if (wfHandle && typeof wfHandle.stop === 'function') wfHandle.stop();
+          if (typeof campaignWorker.stop === 'function') await Promise.resolve(campaignWorker.stop());
+          if (typeof webhookService.stop === 'function') await Promise.resolve(webhookService.stop());
+          if (recordingService && typeof recordingService.stopRetentionWorker === 'function') {
+            await Promise.resolve(recordingService.stopRetentionWorker());
+          }
+          if (wfHandle && typeof wfHandle.stop === 'function') await Promise.resolve(wfHandle.stop());
           wss.clients.forEach((ws) => ws.close(1001, 'Server shutting down'));
           await new Promise((resolve) => server.close(resolve));
+          // Brief drain window for any in-flight tick promises before disconnecting MongoDB
+          await new Promise((resolve) => setTimeout(resolve, 250));
           const mongoose = require('mongoose');
           if (mongoose.connection.readyState === 1) await mongoose.disconnect();
         } catch (err) {

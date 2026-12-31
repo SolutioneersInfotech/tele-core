@@ -21,7 +21,11 @@ function mountSystemRoutes(router, deps = {}) {
         throw new AuthPolicyError(403, 'admin_required', 'Administrator privileges required.');
       }
 
-      const snapshot = await observabilityService.getHealthSnapshot({ sessionStore });
+      const snapshot = await observabilityService.getHealthSnapshot({
+        sessionStore,
+        appId: req.authContext.appId,
+        orgId: req.authContext.orgId || null,
+      });
       res.json(snapshot);
     } catch (err) {
       return handleRouteError(res, err, 'Failed to fetch system health details');
@@ -36,11 +40,15 @@ function mountSystemRoutes(router, deps = {}) {
       const leads = intelligenceService?.intelligenceStore
         ? await intelligenceService.intelligenceStore.listLeads(req.authContext, { limit: 1000 })
         : { items: [] };
+      const sessionFilter = {
+        appId: req.authContext.appId,
+        orgId: req.authContext.orgId || null,
+      };
+      if (req.authContext.flow === 'user' && !req.authContext.isAdmin) {
+        sessionFilter.ownerUserId = req.authContext.userId;
+      }
       const sessions = sessionStore
-        ? await sessionStore.listSessions(
-            { appId: req.authContext.appId, orgId: req.authContext.orgId || null },
-            { limit: 500, offset: 0 },
-          )
+        ? await sessionStore.listSessions(sessionFilter, { limit: 500, offset: 0 })
         : { items: [] };
 
       if (rbacService) {
@@ -92,12 +100,16 @@ function mountSystemRoutes(router, deps = {}) {
       if (rbacService) {
         await rbacService.assertPermission(req.authContext, 'team:write', req.correlationId || null);
       }
-      const deleted = { contacts: 0 };
+      const deleted = { contacts: 0, failedContacts: 0 };
       if (body.includeContacts !== false && saasStore) {
         const contacts = await saasStore.listContacts(req.authContext, { limit: 1000 });
         for (const c of contacts.items || contacts || []) {
-          await saasStore.deleteContact(c.contactId, req.authContext).catch(() => {});
-          deleted.contacts += 1;
+          try {
+            await saasStore.deleteContact(c.contactId, req.authContext);
+            deleted.contacts += 1;
+          } catch {
+            deleted.failedContacts += 1;
+          }
         }
       }
       if (rbacService) {
