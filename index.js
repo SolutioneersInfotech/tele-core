@@ -90,6 +90,7 @@ function createTeleCoreServer(deps = {}) {
     workflowService: deps.workflowService,
     rbacStore: deps.rbacStore,
     rbacService: deps.rbacService,
+    onboardingStore: deps.onboardingStore,
     vault: deps.vault,
     phoneProviders: deps.phoneProviders,
     conversationEngine,

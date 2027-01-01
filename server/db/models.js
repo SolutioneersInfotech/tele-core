@@ -1108,6 +1108,33 @@ const TeamModel =
 const AuditLogModel =
   mongoose.models.AuditLog || mongoose.model('AuditLog', auditLogSchema);
 
+// --- TC-13B: Persistent Guided Onboarding State ---
+const onboardingStateSchema = new mongoose.Schema(
+  {
+    scopeKey: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    userId: { type: String, required: true, index: true },
+    currentStep: { type: Number, default: 1, min: 1, max: 10 },
+    completedSteps: { type: [Number], default: [] },
+    skippedSteps: { type: [Number], default: [] },
+    dismissed: { type: Boolean, default: false },
+    businessProfile: {
+      companyName: { type: String, default: '' },
+      industry: { type: String, default: 'sales-qualification' },
+      useCase: { type: String, default: 'lead_qualification' },
+      preferredLanguage: { type: String, default: 'en-IN' },
+    },
+    firstAgentId: { type: String, default: null },
+    firstContactId: { type: String, default: null },
+    testCompleted: { type: Boolean, default: false },
+  },
+  { timestamps: true, collection: 'onboarding_states' },
+);
+
+const OnboardingStateModel =
+  mongoose.models.OnboardingState || mongoose.model('OnboardingState', onboardingStateSchema);
+
 module.exports = {
   VoiceSessionModel,
   ConversationTurnModel,
@@ -1144,4 +1171,5 @@ module.exports = {
   OrgInvitationModel,
   TeamModel,
   AuditLogModel,
+  OnboardingStateModel,
 };

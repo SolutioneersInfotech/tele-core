@@ -26,6 +26,8 @@ const { createIntegrationService } = require('./services/integrationService');
 const { createWorkflowService } = require('./services/workflowService');
 const { createRbacService } = require('./services/rbacService');
 const { createObservabilityService } = require('./services/observabilityService');
+const { createOnboardingService } = require('./services/onboardingService');
+const { createReadinessService } = require('./services/readinessService');
 
 function createApp(deps = {}) {
   const authService = deps.authService || defaultAuthService;
@@ -67,6 +69,20 @@ function createApp(deps = {}) {
     });
   const rbacService = deps.rbacService || createRbacService({ store: deps.rbacStore });
   const observabilityService = deps.observabilityService || createObservabilityService();
+  const onboardingService =
+    deps.onboardingService ||
+    createOnboardingService({ store: deps.onboardingStore, saasStore, sessionStore, vault: deps.vault });
+  const readinessService =
+    deps.readinessService ||
+    createReadinessService({
+      ttsService,
+      vault: deps.vault,
+      integrationService,
+      inboundService: deps.inboundService,
+      recordingService,
+      billingService,
+      observabilityService,
+    });
   const emitEvent = (eventType, payload) => {
     if (deps.onEvent) deps.onEvent(eventType, payload);
     void webhookService.enqueueEvent(eventType, payload).catch(() => {});
@@ -210,7 +226,7 @@ function createApp(deps = {}) {
     });
   app.use(
     '/api/v1',
-    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, inboundService, recordingService, billingService, integrationService, workflowService, rbacService, observabilityService, onEvent: emitEvent, vault: deps.vault }),
+    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, inboundService, recordingService, billingService, integrationService, workflowService, rbacService, observabilityService, onboardingService, readinessService, onEvent: emitEvent, vault: deps.vault }),
   );
   app.use(
     '/api',

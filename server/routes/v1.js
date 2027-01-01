@@ -1347,6 +1347,21 @@ function createV1Router(deps = {}) {
     handleRouteError,
   });
 
+  const { mountOnboardingRoutes } = require('./onboarding');
+  mountOnboardingRoutes(router, {
+    authService,
+    onboardingService: deps.onboardingService,
+    handleRouteError,
+  });
+
+  const { mountReadinessRoutes } = require('./readiness');
+  mountReadinessRoutes(router, {
+    authService,
+    readinessService: deps.readinessService,
+    rbacService: deps.rbacService,
+    handleRouteError,
+  });
+
   return router;
 }
 
