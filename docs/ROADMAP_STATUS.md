@@ -1,4 +1,4 @@
-# Tele-Core Roadmap & Implementation Status (TC-01 — TC-12)
+# Tele-Core Roadmap & Implementation Status (TC-01 — TC-15A)
 
 - **Backend Production URL:** `https://telecore.solutioneers.in` (Northflank, Node.js 26 LTS)
 - **Frontend Production URL:** `https://teleai.solutioneers.in` (Cloudflare Pages)
@@ -23,6 +23,12 @@
 | **TC-10** | CRM & communication integration framework (HubSpot, Zoho CRM, Google Sheets, SSRF-checked Generic REST, Email SMTP, WhatsApp Business Cloud), channel-specific consent, persistent MongoDB workflow automation engine (triggers, conditions, actions, dry-run, approval gates, circular-trigger guard, dead-letter), Integration Catalog & Automations UI | Yes | Yes | Yes | Yes | Sandbox/mock verified; live CRM/WA creds pending |
 | **TC-11** | Multi-user organizations, 8 RBAC roles across 16 domains, hashed invitations with expiry/revocation, last-owner protection, ownership transfer, teams, append-only redacted governance audit logs, Organization & Team UI | Yes | Yes | Yes | Yes | RBAC & CI verified |
 | **TC-12** | Graceful shutdown, circuit breakers, orphaned session recovery, structured JSON logs with correlation IDs, security headers, admin-only System Health diagnostics & UI, route-level lazy loading, customer data export & confirmation-gated deletion, operational runbooks (`docs/RUNBOOKS.md`), isolated performance benchmarks | Yes | Yes | Yes | Yes | Isolated perf, CI & live health headers verified |
+| **TC-13A** | Commercial landing page, interactive simulated AI call demo with audio controls, 8 dedicated industry solution pages, transparent BYOK/Managed draft pricing, `sitemap.xml`, `robots.txt`, Open Graph & JSON-LD SEO | Yes | Yes | Yes | Yes | Live Cloudflare Pages & Playwright E2E verified |
+| **TC-13B** | Persistent 10-step guided onboarding (`onboarding_states`), autosave/skip/dismiss/reopen, 8 editable industry agent templates, cost disclosures, persistent dashboard prerequisite checklist | Yes | Yes | Yes | Yes | Mock/E2E verified |
+| **TC-13C** | Product-wide UX & functional audit: quick-action dashboard shortcuts, consistent status/loading/empty states, mobile table overflow protection, reusable formatting & confirmation guards | Yes | Yes | Yes | Yes | Build & Playwright E2E verified |
+| **TC-14A** | 17-check Administrator Readiness Center (`ready`/`configuration_required`/`verification_pending`/`degraded`/`failed`/`disabled`) + 20-scenario isolated E2E acceptance suite (`test/acceptance-e2e.test.js`) | Yes | Yes | Yes | Yes | 20/20 isolated E2E scenarios passing |
+| **TC-14B** | Twilio/Plivo/Exotel comparison & copyable webhook guide (`/api/v1/telephony/providers-guide`), enhanced Phone Call workflow, gated live telephony acceptance script (`scripts/live-telephony-acceptance.js`) & runbook (`docs/TELEPHONY_ACCEPTANCE.md`) | Yes | Yes | Yes | Yes | Dry-check & mock verified; live PSTN gated |
+| **TC-15A** | Controlled beta administration (non-restrictive default, invite codes, waitlist, org limits), privacy-safe in-app feedback & admin triage dashboard, zero-dependency product funnel analytics, `docs/COMMERCIAL_READINESS.md` | Yes | Merging | Deploying | Yes | Unit/API & CI verified |
 
 ## Database Collections & Additive Migrations
 All schema additions are strictly additive and backward-compatible (Mongoose creates indexes automatically on connect):

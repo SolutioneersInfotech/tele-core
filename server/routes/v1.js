@@ -1362,6 +1362,14 @@ function createV1Router(deps = {}) {
     handleRouteError,
   });
 
+  const { mountBetaFeedbackRoutes } = require('./betaFeedback');
+  mountBetaFeedbackRoutes(router, {
+    authService,
+    betaFeedbackService: deps.betaFeedbackService,
+    rbacService: deps.rbacService,
+    handleRouteError,
+  });
+
   return router;
 }
 
