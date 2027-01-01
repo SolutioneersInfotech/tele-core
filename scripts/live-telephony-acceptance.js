@@ -143,9 +143,13 @@ async function runLiveTelephonyAcceptance(options = {}) {
     return report;
   }
 
-  // 6. Verify authorized carrier connection
-  const tel = await fetchJson(fetchImpl, `${baseUrl}/api/v1/telephony/status`, { headers: authHeaders });
-  const carrierReady = Boolean(tel.ok && (tel.json?.configured || providerRef));
+  // 6. Verify authorized carrier connection via POST /api/v1/telephony/status
+  const tel = await fetchJson(fetchImpl, `${baseUrl}/api/v1/telephony/status`, {
+    method: 'POST',
+    headers: { ...authHeaders, 'Content-Type': 'application/json' },
+    body: JSON.stringify(providerRef ? { ref: providerRef } : {}),
+  });
+  const carrierReady = Boolean(tel.ok && tel.json?.configured);
   report.checks.telephony = {
     status: tel.status,
     configured: Boolean(tel.json?.configured),
@@ -185,11 +189,22 @@ async function runLiveTelephonyAcceptance(options = {}) {
   let latestSession = initRes.json;
 
   while (true) {
-    const sessRes = await fetchJson(
-      fetchImpl,
-      `${baseUrl}/api/v1/sessions/${encodeURIComponent(report.voiceSessionId)}`,
-      { headers: authHeaders },
-    );
+    const remainingMs = deadline - Date.now();
+    let sessRes = { ok: false, status: 0, json: null };
+    try {
+      sessRes = await fetchJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/sessions/${encodeURIComponent(report.voiceSessionId)}`,
+        {
+          headers: authHeaders,
+          ...(typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+            ? { signal: AbortSignal.timeout(Math.max(500, remainingMs)) }
+            : {}),
+        },
+      );
+    } catch {
+      // Request timed out or aborted — handled by deadline check below without redialing
+    }
     if (sessRes.ok && sessRes.json) {
       latestSession = sessRes.json;
       const st = String(latestSession.callStatus || latestSession.status || '').toLowerCase();
@@ -205,13 +220,14 @@ async function runLiveTelephonyAcceptance(options = {}) {
         break;
       }
     }
-    if (Date.now() >= deadline) {
+    const leftAfter = deadline - Date.now();
+    if (leftAfter <= 0) {
       report.terminalStatus = 'timeout';
       report.outcome = 'inconclusive';
       report.failureReason = `Timed out after ${timeoutMs}ms waiting for terminal carrier status (no automatic redial performed).`;
       return report;
     }
-    await sleep(pollIntervalMs);
+    await sleep(Math.min(pollIntervalMs, leftAfter));
   }
 
   report.connectedDurationSeconds = Number(latestSession.durationSeconds || 0);

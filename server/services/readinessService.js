@@ -200,27 +200,26 @@ function createReadinessService(deps = {}) {
       {
         id: 'text_to_speech',
         label: 'Text-to-Speech (Google / Sarvam / ElevenLabs)',
-        state: (() => {
-          const statuses = ttsService && typeof ttsService.getProviderStatuses === 'function'
-            ? ttsService.getProviderStatuses()
-            : null;
-          const googleReady = statuses?.google?.configured ?? Boolean(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON);
-          const sarvamReady = statuses?.sarvam?.configured ?? Boolean(process.env.SARVAM_API_KEY);
-          const elevenReady = statuses?.elevenlabs?.enabled && statuses?.elevenlabs?.configured;
-          if (googleReady || sarvamReady || elevenReady) return 'verification_pending';
-          return 'configuration_required';
-        })(),
-        explanation: (() => {
-          const statuses = ttsService && typeof ttsService.getProviderStatuses === 'function'
-            ? ttsService.getProviderStatuses()
-            : null;
+        ...(() => {
           const configured = [];
-          if (statuses?.google?.configured ?? Boolean(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON)) configured.push('google');
-          if (statuses?.sarvam?.configured ?? Boolean(process.env.SARVAM_API_KEY)) configured.push('sarvam');
-          if (statuses?.elevenlabs?.enabled && statuses?.elevenlabs?.configured) configured.push('elevenlabs');
-          return configured.length > 0
-            ? `TTS credentials detected for: ${configured.join(', ')}. Live audio synthesis verification is still pending.`
-            : 'No TTS provider credentials configured. Set GOOGLE_APPLICATION_CREDENTIALS_JSON (default) or SARVAM_API_KEY (optional).';
+          if (ttsService?.providers instanceof Map) {
+            for (const [name, prov] of ttsService.providers.entries()) {
+              const caps = typeof prov.getCapabilities === 'function' ? prov.getCapabilities() : null;
+              const enabled = caps && typeof caps.enabled === 'boolean' ? caps.enabled : true;
+              const ok = typeof prov.isConfigured === 'function' ? prov.isConfigured() : false;
+              if (enabled && ok) configured.push(name);
+            }
+          } else {
+            if (process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON) configured.push('google');
+            if (process.env.SARVAM_API_KEY) configured.push('sarvam');
+            if (process.env.ELEVENLABS_ENABLED === 'true' && process.env.ELEVENLABS_API_KEY) configured.push('elevenlabs');
+          }
+          return {
+            state: configured.length > 0 ? 'verification_pending' : 'configuration_required',
+            explanation: configured.length > 0
+              ? `TTS credentials detected for: ${configured.join(', ')}. Live audio synthesis verification is still pending.`
+              : 'No TTS provider credentials configured. Set GOOGLE_APPLICATION_CREDENTIALS_JSON (default) or SARVAM_API_KEY (optional).',
+          };
         })(),
         requiredConfig: ['GOOGLE_APPLICATION_CREDENTIALS_JSON (default)', 'SARVAM_API_KEY (optional)'],
         actionPath: '/admin-settings',

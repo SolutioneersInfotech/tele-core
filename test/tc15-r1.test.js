@@ -199,7 +199,7 @@ test('TC-15-R1 #2: Live telephony acceptance runner — dry-run, readiness gate,
       if (url.endsWith('/api/v1/me')) return mkRes(200, { userId: 'u1' });
       if (url.endsWith('/api/v1/agents/ag1')) return mkRes(200, { agentId: 'ag1' });
       if (url.endsWith('/api/v1/contacts/ct1')) return mkRes(200, { contactId: 'ct1', phone: '+919876543210', consentStatus: 'granted', optedOut: false });
-      if (url.endsWith('/api/v1/telephony/status')) return mkRes(200, { configured: true, provider: 'twilio' });
+      if (url.endsWith('/api/v1/telephony/status') && opts?.method === 'POST') return mkRes(200, { configured: true, provider: 'twilio' });
       if (url.endsWith('/api/v1/calls/test') && opts?.method === 'POST') return mkRes(201, { voiceSessionId: 'vs_fail', callStatus: 'initiated' });
       if (url.endsWith('/api/v1/sessions/vs_fail')) return mkRes(200, { voiceSessionId: 'vs_fail', status: 'ended', callStatus: 'failed', durationSeconds: 0 });
       if (url.endsWith('/transcript')) return mkRes(200, { turns: [] });
@@ -227,7 +227,7 @@ test('TC-15-R1 #2: Live telephony acceptance runner — dry-run, readiness gate,
       if (url.endsWith('/api/v1/me')) return mkRes(200, { userId: 'u1' });
       if (url.endsWith('/api/v1/agents/ag1')) return mkRes(200, { agentId: 'ag1' });
       if (url.endsWith('/api/v1/contacts/ct1')) return mkRes(200, { contactId: 'ct1', phone: '+919876543210', consentStatus: 'granted', optedOut: false });
-      if (url.endsWith('/api/v1/telephony/status')) return mkRes(200, { configured: true, provider: 'twilio' });
+      if (url.endsWith('/api/v1/telephony/status') && opts?.method === 'POST') return mkRes(200, { configured: true, provider: 'twilio' });
       if (url.endsWith('/api/v1/calls/test') && opts?.method === 'POST') return mkRes(201, { voiceSessionId: 'vs_ok', callStatus: 'initiated' });
       if (url.endsWith('/api/v1/sessions/vs_ok')) {
         pollCount += 1;
@@ -263,7 +263,7 @@ test('TC-15-R1 #2: Live telephony acceptance runner — dry-run, readiness gate,
       if (url.endsWith('/api/v1/me')) return mkRes(200, { userId: 'u1' });
       if (url.endsWith('/api/v1/agents/ag1')) return mkRes(200, { agentId: 'ag1' });
       if (url.endsWith('/api/v1/contacts/ct1')) return mkRes(200, { contactId: 'ct1', phone: '+919876543210', consentStatus: 'granted', optedOut: false });
-      if (url.endsWith('/api/v1/telephony/status')) return mkRes(200, { configured: true, provider: 'twilio' });
+      if (url.endsWith('/api/v1/telephony/status') && opts?.method === 'POST') return mkRes(200, { configured: true, provider: 'twilio' });
       if (url.endsWith('/api/v1/calls/test') && opts?.method === 'POST') {
         dialCalls += 1;
         return mkRes(201, { voiceSessionId: 'vs_hang', callStatus: 'ringing' });
