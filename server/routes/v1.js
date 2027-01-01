@@ -218,6 +218,9 @@ function createV1Router(deps = {}) {
               if (err) return next(err);
               if (req.authContext?.flow !== 'user') return next();
               try {
+                if (deps.betaFeedbackService && typeof deps.betaFeedbackService.assertBetaOrgAllowed === 'function') {
+                  await deps.betaFeedbackService.assertBetaOrgAllowed(req.authContext);
+                }
                 const access = await rbacService.getEffectiveAccess(req.authContext);
                 if (access.status !== 'active') {
                   return res.status(403).json({ code: 'member_suspended', message: 'Organization membership is suspended or removed.' });

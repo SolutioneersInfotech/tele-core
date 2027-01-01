@@ -193,6 +193,37 @@ function createMongoBetaFeedbackStore() {
     async recordEvent(doc) {
       return (await ProductAnalyticsEventModel.create(doc)).toObject();
     },
+    async summarizeEvents(appId) {
+      const rows = await ProductAnalyticsEventModel.aggregate([
+        { $match: { appId } },
+        {
+          $facet: {
+            byType: [{ $group: { _id: '$eventType', count: { $sum: 1 } } }],
+            orgs: [{ $match: { orgId: { $ne: null } } }, { $group: { _id: '$orgId' } }, { $count: 'count' }],
+            features: [{ $match: { eventType: 'feature_used', feature: { $ne: null } } }, { $group: { _id: '$feature', count: { $sum: 1 } } }],
+            failedStages: [{ $match: { eventType: 'setup_failed', stage: { $ne: null } } }, { $group: { _id: '$stage', count: { $sum: 1 } } }],
+            total: [{ $count: 'count' }],
+          },
+        },
+      ]);
+      const f = rows[0] || {};
+      const mapOf = (arr) => Object.fromEntries((arr || []).map((r) => [r._id, r.count]));
+      const counts = mapOf(f.byType);
+      return {
+        totalEvents: f.total?.[0]?.count || 0,
+        activeOrganizations: f.orgs?.[0]?.count || 0,
+        funnel: {
+          registrations: counts.registration || 0,
+          onboardingCompleted: counts.onboarding_completed || 0,
+          firstAgentCreated: counts.first_agent_created || 0,
+          providerConnected: counts.provider_connected || 0,
+          firstCallSucceeded: counts.first_call_succeeded || 0,
+          firstCampaignCreated: counts.first_campaign_created || 0,
+        },
+        featureAdoption: mapOf(f.features),
+        failedSetupStages: mapOf(f.failedStages),
+      };
+    },
     async listEvents(appId) {
       return ProductAnalyticsEventModel.find({ appId }).sort({ createdAt: -1 }).limit(1000).lean();
     },
@@ -255,6 +286,9 @@ function createBetaFeedbackService(deps = {}) {
   }
 
   async function getProductAnalyticsSummary(appId) {
+    if (typeof store.summarizeEvents === 'function') {
+      return store.summarizeEvents(appId);
+    }
     const events = await store.listEvents(appId);
     const counts = {};
     const activeOrgs = new Set();
@@ -297,6 +331,13 @@ function createBetaFeedbackService(deps = {}) {
     submitFeedback,
     recordProductEvent,
     getProductAnalyticsSummary,
+    async assertBetaOrgAllowed(authContext) {
+      if (!authContext?.orgId || authContext.isAdmin) return;
+      const cfg = await store.getConfig(authContext.appId);
+      if (Array.isArray(cfg.suspendedOrgs) && cfg.suspendedOrgs.includes(authContext.orgId)) {
+        throw new AuthPolicyError(403, 'org_beta_suspended', 'This organization is currently suspended from beta access.');
+      }
+    },
     async getConfig(appId) {
       return store.getConfig(appId);
     },

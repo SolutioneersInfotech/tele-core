@@ -10,12 +10,9 @@ function mountBetaFeedbackRoutes(router, deps = {}) {
   });
 
   async function requireAdmin(req) {
-    if (rbacService) {
-      const access = await rbacService.getEffectiveAccess(req.authContext);
-      if (['owner', 'administrator'].includes(access.role)) return;
-    }
+    // App-wide beta administration, cross-org feedback triage, and product analytics require platform/app admin JWT privileges
     if (req.authContext?.isAdmin) return;
-    throw new AuthPolicyError(403, 'admin_required', 'Administrator privileges required.');
+    throw new AuthPolicyError(403, 'admin_required', 'App-level administrator privileges required.');
   }
 
   // --- Beta Program Administration ---
