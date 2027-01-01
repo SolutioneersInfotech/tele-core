@@ -68,7 +68,7 @@ function createVault(getDb = collection, verify, providers = phoneProviders) {
     } catch { throw expired(); }
   }
   function describe(c) {
-    if (c) return { configured: true, provider: c.provider, mode: c.mode, masked: '••••' + c.from.slice(-4) };
+    if (c) return { configured: true, ...(c.streamHash ? {voicebot:true} : {}), provider: c.provider, mode: c.mode, masked: '••••' + c.from.slice(-4) };
     const adapter = providers.resolve();
     const configured = adapter.configured();
     return { configured, mode: configured ? 'server' : null, provider: configured ? adapter.id : null };

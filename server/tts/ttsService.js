@@ -97,6 +97,7 @@ function createTtsService(options = {}) {
 
   function resolveCandidateProviders(request = {}) {
     const primary = request.provider || request.agentTtsProvider || defaultProvider;
+    if (request.sampleRateHertz===8000 && request.audioFormat==='wav') return providers.has('google') ? ['google'] : [];
     const candidates = [primary];
     for (const fb of fallbackOrder) {
       if (!candidates.includes(fb)) {

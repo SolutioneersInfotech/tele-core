@@ -13,7 +13,7 @@ module.exports = (router,deps) => {
       if (!validId(id) || !['plivo','exotel'].includes(provider)) return deny();
       const s=await store.getSession(id);
       if (s?.carrier!==provider || !s.privateProvider || !s.providerCallSid) return deny();
-      const c=await phoneVault.callback(id);
+      const c=await (deps.vault || phoneVault).callback(id);
       if (c?.provider!==provider) return deny();
       const base=resolvePublicBaseUrl();
       let callStatus,durationSeconds,carrierCost,carrierLeg;
