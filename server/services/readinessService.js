@@ -71,21 +71,21 @@ function buildProviderComparison(publicBase) {
         requiredCredentials: ['Account SID', 'API Key', 'API Token', 'ExoPhone / Caller ID', 'Hosted Flow ID', 'Region (in / sg)'],
         supportedFeatures: {
           outboundCalls: true,
-          inboundCalls: true,
+          inboundCalls: false,
           dtmfIvr: false,
           speechIvr: false,
           humanTransfer: false,
           recordingCallbacks: true,
           costReconciliation: true,
-          signatureVerification: 'Callback token & account binding',
+          signatureVerification: 'Account-bound status callback & authenticated Exotel API reconciliation',
         },
         callbackUrls: {
-          inboundCallback: `${base}/api/inbound/exotel/voice`,
+          outboundStatusPattern: `${base}/api/carriers/exotel/{voiceSessionId}/end (auto-configured per outbound call)`,
         },
         numberRequirements: 'KYC-verified Indian ExoPhone and approved Exotel App Bazaar hosted flow.',
         geographicNotes: 'Designed primarily for India (in) and Singapore (sg) domestic telephony.',
         trialLimitations: 'Requires KYC completion and DND/TRAI compliance before non-whitelisted Indian dialing.',
-        knownLimitations: 'IVR menus and mid-call human transfers are NOT controlled dynamically by TeleAI; they must be configured inside Exotel App Bazaar.',
+        knownLimitations: 'Inbound webhooks, IVR menus, and mid-call human transfers are NOT exposed on TeleAI for Exotel; configure inbound flows inside Exotel App Bazaar. Outbound calls use the auto-registered /api/carriers/exotel/:id/end status callback.',
         estimatedCostHint: 'Billed in INR per Exotel pulse/plan directly on your Exotel account.',
       },
     ],
@@ -180,18 +180,49 @@ function createReadinessService(deps = {}) {
       {
         id: 'speech_recognition',
         label: 'Speech Recognition (STT)',
-        state: process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.GOOGLE_CLOUD_CREDENTIALS_JSON ? 'verification_pending' : 'configuration_required',
-        explanation: 'Google Cloud Speech-to-Text used for audio transcription; browser text/speech and carrier Gather work independently.',
-        requiredConfig: ['GOOGLE_APPLICATION_CREDENTIALS or GOOGLE_CLOUD_CREDENTIALS_JSON'],
+        state: (() => {
+          const raw = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON;
+          if (!raw) return 'configuration_required';
+          try {
+            const parsed = JSON.parse(raw);
+            return parsed && typeof parsed === 'object' ? 'verification_pending' : 'failed';
+          } catch {
+            return 'failed';
+          }
+        })(),
+        explanation: process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON
+          ? 'GOOGLE_APPLICATION_CREDENTIALS_JSON is present for server/sttlogic.js; live Google Cloud Speech API verification is still pending.'
+          : 'GOOGLE_APPLICATION_CREDENTIALS_JSON is not set. Browser text/speech and carrier Gather work independently.',
+        requiredConfig: ['GOOGLE_APPLICATION_CREDENTIALS_JSON'],
         actionPath: '/admin-settings',
         lastVerifiedAt: null,
       },
       {
         id: 'text_to_speech',
         label: 'Text-to-Speech (Google / Sarvam / ElevenLabs)',
-        state: ttsService ? 'verification_pending' : 'configuration_required',
-        explanation: 'Google Cloud is default, Sarvam AI optional per agent, ElevenLabs disabled by default. Live audio synthesis requires provider API credentials.',
-        requiredConfig: ['GOOGLE_APPLICATION_CREDENTIALS (default)', 'SARVAM_API_KEY (optional)'],
+        state: (() => {
+          const statuses = ttsService && typeof ttsService.getProviderStatuses === 'function'
+            ? ttsService.getProviderStatuses()
+            : null;
+          const googleReady = statuses?.google?.configured ?? Boolean(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON);
+          const sarvamReady = statuses?.sarvam?.configured ?? Boolean(process.env.SARVAM_API_KEY);
+          const elevenReady = statuses?.elevenlabs?.enabled && statuses?.elevenlabs?.configured;
+          if (googleReady || sarvamReady || elevenReady) return 'verification_pending';
+          return 'configuration_required';
+        })(),
+        explanation: (() => {
+          const statuses = ttsService && typeof ttsService.getProviderStatuses === 'function'
+            ? ttsService.getProviderStatuses()
+            : null;
+          const configured = [];
+          if (statuses?.google?.configured ?? Boolean(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON)) configured.push('google');
+          if (statuses?.sarvam?.configured ?? Boolean(process.env.SARVAM_API_KEY)) configured.push('sarvam');
+          if (statuses?.elevenlabs?.enabled && statuses?.elevenlabs?.configured) configured.push('elevenlabs');
+          return configured.length > 0
+            ? `TTS credentials detected for: ${configured.join(', ')}. Live audio synthesis verification is still pending.`
+            : 'No TTS provider credentials configured. Set GOOGLE_APPLICATION_CREDENTIALS_JSON (default) or SARVAM_API_KEY (optional).';
+        })(),
+        requiredConfig: ['GOOGLE_APPLICATION_CREDENTIALS_JSON (default)', 'SARVAM_API_KEY (optional)'],
         actionPath: '/admin-settings',
         lastVerifiedAt: null,
       },
