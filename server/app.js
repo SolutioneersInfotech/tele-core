@@ -28,6 +28,7 @@ const { createRbacService } = require('./services/rbacService');
 const { createObservabilityService } = require('./services/observabilityService');
 const { createOnboardingService } = require('./services/onboardingService');
 const { createReadinessService } = require('./services/readinessService');
+const { createBetaFeedbackService } = require('./services/betaFeedbackService');
 
 function createApp(deps = {}) {
   const authService = deps.authService || defaultAuthService;
@@ -83,6 +84,8 @@ function createApp(deps = {}) {
       billingService,
       observabilityService,
     });
+  const betaFeedbackService =
+    deps.betaFeedbackService || createBetaFeedbackService({ store: deps.betaFeedbackStore });
   const emitEvent = (eventType, payload) => {
     if (deps.onEvent) deps.onEvent(eventType, payload);
     void webhookService.enqueueEvent(eventType, payload).catch(() => {});
@@ -226,7 +229,7 @@ function createApp(deps = {}) {
     });
   app.use(
     '/api/v1',
-    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, inboundService, recordingService, billingService, integrationService, workflowService, rbacService, observabilityService, onboardingService, readinessService, onEvent: emitEvent, vault: deps.vault }),
+    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, inboundService, recordingService, billingService, integrationService, workflowService, rbacService, observabilityService, onboardingService, readinessService, betaFeedbackService, onEvent: emitEvent, vault: deps.vault }),
   );
   app.use(
     '/api',

@@ -1135,6 +1135,114 @@ const onboardingStateSchema = new mongoose.Schema(
 const OnboardingStateModel =
   mongoose.models.OnboardingState || mongoose.model('OnboardingState', onboardingStateSchema);
 
+// --- TC-15A: Controlled Beta, In-App Feedback & Privacy-Conscious Product Analytics ---
+const betaConfigSchema = new mongoose.Schema(
+  {
+    configKey: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true },
+    enrollmentRequired: { type: Boolean, default: false },
+    waitlistEnabled: { type: Boolean, default: false },
+    maxUsers: { type: Number, default: 250 },
+    maxOrgs: { type: Number, default: 100 },
+    defaultTrialDays: { type: Number, default: 14 },
+    orgUsageLimits: {
+      maxMonthlyCalls: { type: Number, default: 500 },
+      maxAgents: { type: Number, default: 10 },
+      maxCampaigns: { type: Number, default: 20 },
+    },
+    betaFeatures: { type: [String], default: ['inbound_ivr', 'workflows', 'crm_integrations', 'recordings'] },
+    suspendedOrgs: { type: [String], default: [] },
+  },
+  { timestamps: true, collection: 'beta_configs' },
+);
+
+const betaInviteCodeSchema = new mongoose.Schema(
+  {
+    code: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    maxUses: { type: Number, default: 10 },
+    usedCount: { type: Number, default: 0 },
+    active: { type: Boolean, default: true },
+    expiresAt: { type: Date, default: null },
+    createdBy: { type: String, default: null },
+  },
+  { timestamps: true, collection: 'beta_invite_codes' },
+);
+
+const betaWaitlistSchema = new mongoose.Schema(
+  {
+    waitlistId: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    email: { type: String, required: true, index: true },
+    companyName: { type: String, default: '' },
+    useCase: { type: String, default: '' },
+    status: { type: String, enum: ['pending', 'approved', 'declined'], default: 'pending' },
+  },
+  { timestamps: true, collection: 'beta_waitlist' },
+);
+
+const feedbackItemSchema = new mongoose.Schema(
+  {
+    feedbackId: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    userId: { type: String, required: true, index: true },
+    category: {
+      type: String,
+      enum: ['problem', 'feature_request', 'conversation_quality', 'incorrect_transcript', 'incorrect_ai_response'],
+      required: true,
+      index: true,
+    },
+    priority: { type: String, enum: ['low', 'medium', 'high', 'critical'], default: 'medium', index: true },
+    status: { type: String, enum: ['open', 'in_review', 'planned', 'resolved', 'closed'], default: 'open', index: true },
+    title: { type: String, required: true },
+    description: { type: String, default: '' },
+    rating: { type: Number, min: 1, max: 5, default: null },
+    consentToShareContext: { type: Boolean, default: false },
+    voiceSessionId: { type: String, default: null },
+    pagePath: { type: String, default: null },
+    screenshotDataUrl: { type: String, default: null },
+    adminNotes: { type: String, default: '' },
+  },
+  { timestamps: true, collection: 'feedback_items' },
+);
+feedbackItemSchema.index({ appId: 1, status: 1, createdAt: -1 });
+
+const productAnalyticsEventSchema = new mongoose.Schema(
+  {
+    eventId: { type: String, required: true, unique: true, index: true },
+    appId: { type: String, required: true, index: true },
+    orgId: { type: String, default: null, index: true },
+    eventType: {
+      type: String,
+      enum: [
+        'registration',
+        'onboarding_completed',
+        'first_agent_created',
+        'provider_connected',
+        'first_call_succeeded',
+        'first_campaign_created',
+        'feature_used',
+        'setup_failed',
+      ],
+      required: true,
+      index: true,
+    },
+    feature: { type: String, default: null },
+    stage: { type: String, default: null },
+    metadata: { type: mongoose.Schema.Types.Mixed, default: {} },
+  },
+  { timestamps: { createdAt: true, updatedAt: false }, collection: 'product_analytics_events' },
+);
+productAnalyticsEventSchema.index({ appId: 1, eventType: 1, createdAt: -1 });
+
+const BetaConfigModel = mongoose.models.BetaConfig || mongoose.model('BetaConfig', betaConfigSchema);
+const BetaInviteCodeModel = mongoose.models.BetaInviteCode || mongoose.model('BetaInviteCode', betaInviteCodeSchema);
+const BetaWaitlistModel = mongoose.models.BetaWaitlist || mongoose.model('BetaWaitlist', betaWaitlistSchema);
+const FeedbackItemModel = mongoose.models.FeedbackItem || mongoose.model('FeedbackItem', feedbackItemSchema);
+const ProductAnalyticsEventModel =
+  mongoose.models.ProductAnalyticsEvent || mongoose.model('ProductAnalyticsEvent', productAnalyticsEventSchema);
+
 module.exports = {
   VoiceSessionModel,
   ConversationTurnModel,
@@ -1172,4 +1280,9 @@ module.exports = {
   TeamModel,
   AuditLogModel,
   OnboardingStateModel,
+  BetaConfigModel,
+  BetaInviteCodeModel,
+  BetaWaitlistModel,
+  FeedbackItemModel,
+  ProductAnalyticsEventModel,
 };

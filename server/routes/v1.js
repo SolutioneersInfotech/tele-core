@@ -218,6 +218,9 @@ function createV1Router(deps = {}) {
               if (err) return next(err);
               if (req.authContext?.flow !== 'user') return next();
               try {
+                if (deps.betaFeedbackService && typeof deps.betaFeedbackService.assertBetaOrgAllowed === 'function') {
+                  await deps.betaFeedbackService.assertBetaOrgAllowed(req.authContext);
+                }
                 const access = await rbacService.getEffectiveAccess(req.authContext);
                 if (access.status !== 'active') {
                   return res.status(403).json({ code: 'member_suspended', message: 'Organization membership is suspended or removed.' });
@@ -1358,6 +1361,14 @@ function createV1Router(deps = {}) {
   mountReadinessRoutes(router, {
     authService,
     readinessService: deps.readinessService,
+    rbacService: deps.rbacService,
+    handleRouteError,
+  });
+
+  const { mountBetaFeedbackRoutes } = require('./betaFeedback');
+  mountBetaFeedbackRoutes(router, {
+    authService,
+    betaFeedbackService: deps.betaFeedbackService,
     rbacService: deps.rbacService,
     handleRouteError,
   });
