@@ -29,6 +29,7 @@ const { createObservabilityService } = require('./services/observabilityService'
 const { createOnboardingService } = require('./services/onboardingService');
 const { createReadinessService } = require('./services/readinessService');
 const { createBetaFeedbackService } = require('./services/betaFeedbackService');
+const { phoneVault } = require('./services/phoneVault');
 
 function createApp(deps = {}) {
   const authService = deps.authService || defaultAuthService;
@@ -70,20 +71,7 @@ function createApp(deps = {}) {
     });
   const rbacService = deps.rbacService || createRbacService({ store: deps.rbacStore });
   const observabilityService = deps.observabilityService || createObservabilityService();
-  const onboardingService =
-    deps.onboardingService ||
-    createOnboardingService({ store: deps.onboardingStore, saasStore, sessionStore, vault: deps.vault });
-  const readinessService =
-    deps.readinessService ||
-    createReadinessService({
-      ttsService,
-      vault: deps.vault,
-      integrationService,
-      inboundService: deps.inboundService,
-      recordingService,
-      billingService,
-      observabilityService,
-    });
+  const vault = deps.phoneVault || deps.vault || phoneVault;
   const betaFeedbackService =
     deps.betaFeedbackService || createBetaFeedbackService({ store: deps.betaFeedbackStore });
   const emitEvent = (eventType, payload) => {
@@ -103,6 +91,28 @@ function createApp(deps = {}) {
       campaignStore,
       onEvent: emitEvent,
     });
+  const inboundService =
+    deps.inboundService ||
+    createInboundService({
+      store: inboundStore,
+      saasStore,
+      sessionStore,
+      intelligenceService,
+    });
+  const onboardingService =
+    deps.onboardingService ||
+    createOnboardingService({ store: deps.onboardingStore, saasStore, sessionStore, vault });
+  const readinessService =
+    deps.readinessService ||
+    createReadinessService({
+      ttsService,
+      vault,
+      integrationService,
+      inboundService,
+      recordingService,
+      billingService,
+      observabilityService,
+    });
   const campaignWorker =
     deps.campaignWorker ||
     createCampaignWorker({
@@ -110,7 +120,7 @@ function createApp(deps = {}) {
       saasStore,
       sessionStore,
       telephonyService,
-      vault: deps.vault,
+      vault,
       phoneProviders: deps.phoneProviders,
       onEvent: emitEvent,
     });
@@ -219,17 +229,9 @@ function createApp(deps = {}) {
     sttLogic.getTranscriptions,
   );
 
-  const inboundService =
-    deps.inboundService ||
-    createInboundService({
-      store: inboundStore,
-      saasStore,
-      sessionStore,
-      intelligenceService,
-    });
   app.use(
     '/api/v1',
-    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, inboundService, recordingService, billingService, integrationService, workflowService, rbacService, observabilityService, onboardingService, readinessService, betaFeedbackService, onEvent: emitEvent, vault: deps.vault }),
+    createV1Router({ authService, sessionStore, saasStore, ttsService, telephonyService, campaignStore, campaignWorker, intelligenceService, apiKeyService, webhookService, inboundService, recordingService, billingService, integrationService, workflowService, rbacService, observabilityService, onboardingService, readinessService, betaFeedbackService, onEvent: emitEvent, vault }),
   );
   app.use(
     '/api',
@@ -242,7 +244,7 @@ function createApp(deps = {}) {
       intelligenceService,
       inboundService,
       billingService,
-      vault: deps.vault,
+      vault,
       onEvent: emitEvent,
       conversationEngine: deps.conversationEngine,
     }),

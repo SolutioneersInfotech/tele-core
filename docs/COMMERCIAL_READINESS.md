@@ -25,7 +25,7 @@ TeleAI is implemented as an independent, multi-tenant AI voice communication Saa
 1. **Telephony Carrier (Twilio / Plivo / Exotel):** Funded account + approved Caller ID / India DLT/KYC bundle.
 2. **Object Storage (Cloudflare R2 or AWS S3):** Private bucket credentials if enabling optional call recordings.
 3. **Payment Gateway (Razorpay):** Approved commercial pricing + live Razorpay keys (currently gated to `rzp_test_*`).
-4. **AI / Speech Providers:** Production `GEMINI_API_KEY`, `GOOGLE_APPLICATION_CREDENTIALS`, and optional `SARVAM_API_KEY`.
+4. **AI / Speech Providers:** Production `GEMINI_API_KEY`, `GOOGLE_APPLICATION_CREDENTIALS_JSON` (used by both STT `server/sttlogic.js` and Google Cloud TTS), and optional `SARVAM_API_KEY`.
 5. **External CRM / Channel OAuth:** HubSpot, Zoho CRM, Google Sheets, SMTP, or Meta WhatsApp Cloud credentials when activating live sync/messaging.
 
 ## 5. Acceptance Evidence
