@@ -125,6 +125,7 @@ function createApp(deps = {}) {
       onEvent: emitEvent,
     });
   const app = express();
+  app.locals.exotel = {store: sessionStore, saas: saasStore, vault, onEvent: emitEvent};
   app.use(observabilityService.middleware());
   // Mount raw-body Razorpay webhook route BEFORE express.json() so raw payload bytes are preserved for HMAC verification
   mountBillingWebhookRoute(app, { billingService });

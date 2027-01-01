@@ -91,6 +91,7 @@ function createGoogleTtsProvider(options = {}) {
         },
         audioConfig: {
           audioEncoding,
+          ...(audioEncoding==='LINEAR16' && request.sampleRateHertz===8000 ? {sampleRateHertz:8000} : {}),
           speakingRate: request.speakingRate ?? 0.95,
           pitch: request.pitch ?? 0.0,
         },
@@ -108,7 +109,7 @@ function createGoogleTtsProvider(options = {}) {
         audioBuffer,
         contentType: audioEncoding === 'LINEAR16' ? 'audio/wav' : 'audio/mpeg',
         codec,
-        sampleRateHz: audioEncoding === 'LINEAR16' ? 24000 : 24000,
+        sampleRateHz: audioEncoding === 'LINEAR16' && request.sampleRateHertz===8000 ? 8000 : 24000,
         characterCount,
         provider: name,
         voiceId: resolved.voiceName,

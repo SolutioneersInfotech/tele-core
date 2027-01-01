@@ -201,6 +201,7 @@ function createCampaignWorker(deps = {}) {
     let credBundle;
     try {
       credBundle = await resolvePersistentCredentials(campaign);
+      require('../exotelMedia').preflight(credBundle.credentials,campaign.agentSnapshot);
     } catch (credErr) {
       await campaignStore.releaseCampaignConcurrency?.(campaign.campaignId);
       await campaignStore.updateCampaign(campaign.campaignId, null, {

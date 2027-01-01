@@ -27,14 +27,18 @@ function carrier(provider) {
   const ex=provider==='exotel';
   return {
     id:provider, configured:()=>false, binding:c=>c,
-    validate({accountSid,authToken,apiKey,from,flowId,region,mode}) {
+    validate({accountSid,authToken,apiKey,from,flowId,region,mode,streamPassword}) {
+      if (ex && streamPassword != null && (typeof streamPassword !== 'string' || !/^[a-f0-9]{64}$/.test(streamPassword))) {
+        throw failure(400,'invalid_provider','Generate a new Voicebot connection.');
+      }
       if (!validId(accountSid) || typeof authToken!=='string' || !/^[!-~]{8,160}$/.test(authToken) ||
         !['memory','tab','database'].includes(mode) || typeof from!=='string' ||
         !(ex ? /^\+?\d{7,15}$/ : /^\+[1-9]\d{6,14}$/).test(from) ||
         (ex && (!validId(apiKey) || !validId(flowId) || !['in','sg'].includes(region)))) {
         throw failure(400,'invalid_provider','Check the account, token, caller number and provider settings.');
       }
-      return {provider,accountSid,authToken,from,mode,...(ex ? {apiKey,flowId,region} : {})};
+      return {provider,accountSid,authToken,from,mode,...(ex ? {apiKey,flowId,region,
+        ...(streamPassword ? {streamHash:require('../exotelMedia').passwordHash(streamPassword)} : {})} : {})};
     },
     async verify(c,request) {
       try {

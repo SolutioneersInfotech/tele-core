@@ -840,6 +840,8 @@ function createV1Router(deps = {}) {
         throw new AuthPolicyError(400, 'invalid_duration', 'Please choose a valid call duration.');
       }
       const credentials = await vault.resolve(req.authContext, body.providerRef);
+      try { require('../exotelMedia').preflight(credentials,agent); }
+      catch (error) { throw new AuthPolicyError(409,'voicebot_unavailable',error.message); }
       const adapter = phoneProviders.resolve(credentials?.provider);
       if (!credentials && !adapter.configured()) {
         throw new AuthPolicyError(503, 'telephony_unconfigured', 'No Telephony Provider configured');

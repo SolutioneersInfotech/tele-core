@@ -13,10 +13,10 @@ module.exports = (router,deps) => {
       if (!validId(id) || !['plivo','exotel'].includes(provider)) return deny();
       const s=await store.getSession(id);
       if (s?.carrier!==provider || !s.privateProvider || !s.providerCallSid) return deny();
-      const c=await phoneVault.callback(id);
+      const c=await (deps.vault || phoneVault).callback(id);
       if (c?.provider!==provider) return deny();
       const base=resolvePublicBaseUrl();
-      let callStatus,durationSeconds,carrierCost,carrierLeg;
+      let callStatus,durationSeconds,carrierCost,carrierLeg,missingStream=false;
       if (provider==='exotel') {
         // Trust the authenticated carrier record only.
         if (step!=='end') return deny();
@@ -26,6 +26,7 @@ module.exports = (router,deps) => {
         if (sid!==s.providerCallSid) return deny();
         const row=await detail(c,s.providerCallSid);
         callStatus=row.status;
+        missingStream=Boolean(c.streamHash && !s.carrierLeg && callStatus==='completed');
         durationSeconds=row.duration;
         carrierCost=row.carrierCost;
       } else {
@@ -57,7 +58,10 @@ module.exports = (router,deps) => {
         durationSeconds=Number(req.body.Duration)||0;
       }
       if (!['completed','failed','busy','no-answer','canceled'].includes(callStatus)) return res.sendStatus(409);
-      const ended=await store.terminateSession(id,{callStatus,durationSeconds,outcome:s.outcome||callStatus,carrierLeg,carrierCost});
+      const ended=await store.terminateSession(id,{callStatus,durationSeconds,
+        outcome:s.outcome || (missingStream ? 'voicebot_not_connected' : callStatus),
+        ...(missingStream ? {failureReason:'No authenticated Exotel audio stream. Check the saved Voicebot URL and flow.'} : {}),
+        carrierLeg:carrierLeg || s.carrierLeg,carrierCost});
       if (ended?.justEnded) {
         await saas.releaseCallSlot(s.appId,s.orgId,durationSeconds);
         if (deps.campaignWorker) {
@@ -80,7 +84,7 @@ module.exports = (router,deps) => {
           deps.onEvent('transcript.ready',{appId:s.appId,orgId:s.orgId,voiceSessionId:id,campaignId:s.campaignId});
         }
       }
-      if (ended?.justEnded && carrierLeg) {
+      if (ended?.justEnded && provider==='plivo' && carrierLeg) {
         const row=await detail(c,carrierLeg).catch(()=>null);
         if (row?.carrierCost) await store.updateSession(id,{carrierCost:row.carrierCost});
       }

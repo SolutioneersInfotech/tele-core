@@ -65,7 +65,7 @@ function buildProviderComparison(publicBase) {
       },
       {
         id: 'exotel',
-        name: 'Exotel (India / SG Hosted Flow)',
+        name: 'Exotel (Voicebot or hosted flow)',
         recommended: false,
         signupUrl: 'https://my.exotel.com/auth/register',
         requiredCredentials: ['Account SID', 'API Key', 'API Token', 'ExoPhone / Caller ID', 'Hosted Flow ID', 'Region (in / sg)'],
@@ -80,12 +80,13 @@ function buildProviderComparison(publicBase) {
           signatureVerification: 'Account-bound status callback & authenticated Exotel API reconciliation',
         },
         callbackUrls: {
+          voicebot: `${base.replace(/^https:/, 'wss:')}/exotel/voicebot (generate authenticated URL in Phone setup)`,
           outboundStatusPattern: `${base}/api/carriers/exotel/{voiceSessionId}/end (auto-configured per outbound call)`,
         },
         numberRequirements: 'KYC-verified Indian ExoPhone and approved Exotel App Bazaar hosted flow.',
         geographicNotes: 'Designed primarily for India (in) and Singapore (sg) domestic telephony.',
         trialLimitations: 'Requires KYC completion and DND/TRAI compliance before non-whitelisted Indian dialing.',
-        knownLimitations: 'Inbound webhooks, IVR menus, and mid-call human transfers are NOT exposed on TeleAI for Exotel; configure inbound flows inside Exotel App Bazaar. Outbound calls use the auto-registered /api/carriers/exotel/:id/end status callback.',
+        knownLimitations: 'Outbound TeleAI conversations require the Voicebot applet with Basic authentication, 8 kHz audio and Google speech. Inbound webhooks, IVR menus, and mid-call human transfers are NOT exposed on TeleAI for Exotel; configure inbound flows inside Exotel App Bazaar. Outbound calls use the auto-registered /api/carriers/exotel/:id/end status callback.',
         estimatedCostHint: 'Billed in INR per Exotel pulse/plan directly on your Exotel account.',
       },
     ],

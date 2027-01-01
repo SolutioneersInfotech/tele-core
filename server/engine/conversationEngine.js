@@ -61,12 +61,13 @@ function createConversationEngine(deps = {}) {
       const ttsResult = await ttsService.synthesize({
         text,
         provider,
+        ...(session.exotelPcm ? {provider:'google', audioFormat:'wav', sampleRateHertz:8000} : {}),
         voiceId: agent?.voiceId || undefined,
         modelTier: agent?.modelTier || undefined,
         languageCode,
         appId: session.appId,
         orgId: session.orgId,
-        cacheable,
+        cacheable: session.exotelPcm ? false : cacheable,
       });
       await saasStore.recordTtsUsage(session.appId, session.orgId, ttsResult.characterCount || text.length);
       return ttsResult;

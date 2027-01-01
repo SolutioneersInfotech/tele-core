@@ -198,6 +198,7 @@ const transcribeAudioBase64 = async (audioBase64, sessionId, sessionContext = {}
 };
 
 module.exports = {
+  getSpeechClient,
   handleAudioUpload,
   getTranscriptions,
   transcribeAudioBase64
