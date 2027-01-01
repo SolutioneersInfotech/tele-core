@@ -82,6 +82,7 @@ function attach(ws, hash, deps) {
       failureReason:'Exotel Voicebot audio failed. Check speech services and stream settings.'}).catch(()=>{});
   }
   function listen() {
+    audio=[]; bytes=quiet=0;
     busy=false;
     silence=setTimeout(()=>turn(null).catch(fail),9000);
   }
@@ -107,6 +108,9 @@ function attach(ws, hash, deps) {
     busy=true;
     clearTimeout(silence);
     const userText=buffer ? await transcribe(buffer,session.language) : '';
+    if (!open()) return;
+    const current=await store.getSession(session.voiceSessionId);
+    if (!current || current.status==='ended') return ws.close();
     if (open()) await play(await engine.processTurn({...args,userText,signal:abort.signal}));
   }
   async function start(msg) {
@@ -123,7 +127,7 @@ function attach(ws, hash, deps) {
     const template=snapshots?.templateSnapshot || (session.templateId ? await saas.getTemplate(session.templateId,ctx) : null);
     if (!agent || !open()) return fail();
     args={session:{...session,exotelPcm:true},agent,template};
-    const current=await store.updateSession(id,{callStatus:'in-progress'});
+    const current=await store.updateSession(id,{callStatus:'in-progress',carrierLeg:sid});
     if (current?.status==='ended') return ws.close();
     deps.onEvent?.('call.answered',{appId:session.appId,orgId:session.orgId,voiceSessionId:id,campaignId:session.campaignId});
     if (open()) await play(await engine.startSessionGreeting(args));

@@ -12,7 +12,7 @@ const start={account_sid:'account',call_sid:'abc',media_format:{sample_rate:'800
 function fixture(){
   const updates=[];
   let claimed=false;
-  return {updates,store:{findByProviderCallSid:async id=>id==='abc'?session:null,
+  return {updates,store:{getSession:async()=>session,findByProviderCallSid:async id=>id==='abc'?session:null,
     registerSocket(){},unregisterSocket(){},updateSession:async(id,patch)=>{updates.push(patch);return session;}},
     vault:{callback:async()=>c,claim:async()=>{if(claimed)return false;claimed=true;return true;}}};
 }
@@ -65,4 +65,35 @@ test('authorized greeting, speech, reply and hangup without carrier traffic',{ti
   assert.equal(sent.length,2);
   assert.equal(Buffer.from(sent[0].media.payload,'base64').length,3200);
   assert.deepEqual(deps.updates.at(-1),{outcome:'user_ended'});
+});
+
+test('HTTP upgrade delivers only authenticated audio and rejects a second stream',{timeout:5000},async t=>{
+  const WebSocket=require('ws');
+  const server=require('node:http').createServer();
+  const deps=fixture();
+  const {upgradeHandler}=require('../server/exotelMedia');
+  const upgrade=upgradeHandler({...deps,saas:{getAgent:async()=>({ttsProvider:'google'})},
+    engine:{startSessionGreeting:async()=>({tts:{audioBuffer:wav()}})}});
+  server.on('upgrade',upgrade);
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>server.close());
+  const url='ws://127.0.0.1:'+server.address().port+'/exotel/voicebot';
+  const noAuth=new WebSocket(url);
+  await once(noAuth,'error');
+  async function connect(){
+    const socket=new WebSocket(url,{headers:{Authorization:'Basic '+Buffer.from('teleai:'+streamPassword).toString('base64')}});
+    t.after(()=>socket.terminate());
+    await once(socket,'open');
+    socket.send(JSON.stringify({event:'connected'}));
+    socket.send(JSON.stringify({event:'start',start,stream_sid:'test_stream'}));
+    return socket;
+  }
+  const first=await connect();
+  const [raw]=await once(first,'message');
+  assert.equal(JSON.parse(raw.toString()).stream_sid,'test_stream');
+  const second=await connect();
+  assert.equal((await once(second,'close'))[0],1008);
+  first.send(JSON.stringify({event:'stop',stream_sid:'test_stream'}));
+  await once(first,'close');
 });
