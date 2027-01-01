@@ -1,6 +1,8 @@
 const crypto = require('node:crypto');
 const failure = (status,code,message) => Object.assign(new Error(message),{status,code});
 const validId = value => typeof value === 'string' && /^[\w-]{1,100}$/.test(value);
+const trimmed = value => typeof value === 'string' ? value.trim() : value;
+const invalid = message => { throw failure(400,'invalid_provider',message); };
 
 async function api(c,path,data,request=fetch) {
   const root = {
@@ -28,13 +30,21 @@ function carrier(provider) {
   return {
     id:provider, configured:()=>false, binding:c=>c,
     validate({accountSid,authToken,apiKey,from,flowId,region,mode,streamPassword}) {
-      if (ex && streamPassword != null && (typeof streamPassword !== 'string' || !/^[a-f0-9]{64}$/.test(streamPassword))) {
-        throw failure(400,'invalid_provider','Generate a new Voicebot connection.');
-      }
-      if (!validId(accountSid) || typeof authToken!=='string' || !/^[!-~]{8,160}$/.test(authToken) ||
+      if (ex) {
+        accountSid=trimmed(accountSid); apiKey=trimmed(apiKey); authToken=trimmed(authToken); flowId=trimmed(flowId);
+        if (streamPassword != null && (typeof streamPassword !== 'string' || !/^[a-f0-9]{64}$/.test(streamPassword))) invalid('Generate a new Voicebot connection.');
+        if (!validId(accountSid)) invalid('Enter the Exotel Account SID from API Settings, not the dashboard URL.');
+        // Basic-auth usernames cannot contain a colon; keys are not URL path segments.
+        if (typeof apiKey!=='string' || !/^[!-~]{1,160}$/.test(apiKey) || apiKey.includes(':')) invalid('Enter the API key from the Exotel API credentials row.');
+        if (typeof authToken!=='string' || !/^[!-~]{8,160}$/.test(authToken)) invalid('Enter the API token from the same Exotel credentials row.');
+        if (!['in','sg'].includes(region)) invalid('Select the region of your Exotel account.');
+        if (typeof from === 'string' && /^[+\d\s()-]{1,80}$/.test(from)) from=from.replace(/[\s()-]/g,'');
+        if (typeof from!=='string' || !/^\+?\d{7,15}$/.test(from)) invalid('Enter your assigned ExoPhone as a phone number (7–15 digits, optional + country code).');
+        if (!validId(flowId)) invalid('Enter only the App Bazaar hosted flow ID, not the full flow URL.');
+        if (!['memory','tab','database'].includes(mode)) invalid('Select how long to remember the connection.');
+      } else if (!validId(accountSid) || typeof authToken!=='string' || !/^[!-~]{8,160}$/.test(authToken) ||
         !['memory','tab','database'].includes(mode) || typeof from!=='string' ||
-        !(ex ? /^\+?\d{7,15}$/ : /^\+[1-9]\d{6,14}$/).test(from) ||
-        (ex && (!validId(apiKey) || !validId(flowId) || !['in','sg'].includes(region)))) {
+        !/^\+[1-9]\d{6,14}$/.test(from)) {
         throw failure(400,'invalid_provider','Check the account, token, caller number and provider settings.');
       }
       return {provider,accountSid,authToken,from,mode,...(ex ? {apiKey,flowId,region,

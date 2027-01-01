@@ -9,6 +9,24 @@ const c=exotel.validate({accountSid:'account',apiKey:'key',authToken:'fake-token
 const session={voiceSessionId:'vs_1',carrier:'exotel',direction:'outbound',status:'active',
   privateProvider:true,agentId:'agent1',consentGranted:true,appId:'app',orgId:'org'};
 const start={account_sid:'account',call_sid:'abc',media_format:{sample_rate:'8000'}};
+test('Exotel setup validates individual fields without echoing input and accepts copied formatting',async()=>{
+  const input={accountSid:'account',apiKey:'test.key',authToken:'fake-token',from:'08000000000',region:'in',flowId:'123',mode:'memory'};
+  const malformed=[['accountSid','https://my.exotel.com/account',/Account SID/],['apiKey','wrong:key',/API key/],['authToken','short',/API token/],['from','not-a-phone',/ExoPhone/],['region','unknown-region',/region/],['flowId','https://my.exotel.com/account/exoml/start_voice/123',/flow ID/],['mode','unknown-mode',/remember/]];
+  for(const [field,value,message] of malformed) assert.throws(()=>exotel.validate({...input,[field]:value}),err=>{
+    assert.equal(err.code,'invalid_provider');assert.equal(err.status,400);assert.match(err.message,message);
+    assert.ok(!err.message.includes(value));return true;
+  });
+  const copied=exotel.validate({...input,accountSid:' account ',apiKey:' test.key ',authToken:' fake-token ',from:'+91 (80000) 00000',flowId:' 123 '});
+  assert.equal(copied.from,'+918000000000');assert.equal(copied.accountSid,input.accountSid);assert.equal(copied.flowId,input.flowId);
+  assert.equal(copied.apiKey,input.apiKey);assert.equal(copied.authToken,input.authToken);
+  await exotel.verify(copied,async(url,opts)=>{
+    assert.equal(url,'https://api.in.exotel.com/v1/Accounts/account/Calls.json?PageSize=1');
+    assert.equal(opts.method,undefined);assert.equal(opts.redirect,'error');
+    assert.equal(opts.headers.Authorization,'Basic '+Buffer.from('test.key:fake-token').toString('base64'));
+    return {ok:true,json:async()=>({Calls:[]})};
+  });
+  await assert.rejects(exotel.verify(copied,async()=>({ok:false})),{code:'verification_failed',status:422});
+});
 function fixture(){
   const updates=[];
   let claimed=false;
