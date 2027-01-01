@@ -60,6 +60,7 @@ async function authorize(start, hash, {store, vault}) {
 
 function attach(ws, hash, deps) {
   const {store,saas,engine,transcribe=recognize} = deps;
+  let playback;
   let session, args, sid, sequence=0, chunk=0, busy=true, starting=false;
   let audio=[], bytes=0, quiet=0, silence, limit, failure=false;
   const abort = new AbortController();
@@ -68,6 +69,7 @@ function attach(ws, hash, deps) {
   ws.on('error',()=>ws.terminate());
   ws.once('close',()=>{
     abort.abort();
+    playback?.finish(false);
     clearTimeout(setup);
     clearTimeout(silence);
     clearTimeout(limit);
@@ -98,6 +100,20 @@ function attach(ws, hash, deps) {
       await delay(200);
     }
     if (!open()) return;
+    // Sending the last packet does not mean the caller has heard it.
+    const played=await new Promise(resolve=>{
+      const name='played-'+sequence;
+      const timeout=setTimeout(()=>finish(false),10000);
+      function finish(ok) {
+        clearTimeout(timeout);
+        playback=undefined;
+        resolve(ok);
+      }
+      playback={name,finish};
+      ws.send(JSON.stringify({event:'mark',stream_sid:sid,mark:{name}}));
+    });
+    if (!open()) return;
+    if (!played) return fail();
     if (result.action==='hangup') {
       await store.updateSession(session.voiceSessionId,{outcome:result.outcome||'completed'});
       ws.close(1000,'Conversation ended');
@@ -144,6 +160,7 @@ function attach(ws, hash, deps) {
       }
       if (!starting || msg.stream_sid!==sid || msg.event==='start') return ws.close(1008);
       if (msg.event==='stop') return ws.close();
+      if (msg.event==='mark' && playback && msg.mark?.name===playback.name) return playback.finish(true);
       if (busy || msg.event!=='media') return;
       const frame=Buffer.from(msg.media.payload,'base64');
       if (!frame.length || frame.length%2 || frame.length>100000) return ws.close(1007);

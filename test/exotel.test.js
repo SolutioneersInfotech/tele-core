@@ -49,7 +49,13 @@ function wav(){
 test('authorized greeting, speech, reply and hangup without carrier traffic',{timeout:3500},async()=>{
   assert.throws(()=>pcm(Buffer.alloc(12)));
   const deps=fixture(), sent=[], turns=[];
-  const ws=Object.assign(new EventEmitter(),{readyState:1,send(s){sent.push(JSON.parse(s));},
+  const ws=Object.assign(new EventEmitter(),{readyState:1,send(s){
+    const msg=JSON.parse(s);
+    if(msg.event==='mark'){
+      assert.equal(this.readyState,1);
+      setImmediate(()=>this.emit('message',s,false));
+    } else sent.push(msg);
+  },
     close(code){this.readyState=3;this.emit('close',code);}});
   const tts={audioBuffer:wav()};
   attach(ws,c.streamHash,{...deps,saas:{getAgent:async()=>({ttsProvider:'google'})},
