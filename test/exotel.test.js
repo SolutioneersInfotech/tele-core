@@ -140,6 +140,7 @@ test('Singapore dialing gives actionable redacted errors without redialing',asyn
       if (!status) throw new DOMException(secret,'TimeoutError');
       return Response.json({RestException:{Code:12345,Message:message+' '+secret}},{status});
     }),err=>{
+      assert.equal(err.ambiguous,[0,200,408,500].includes(status));
       const text=exotel.failureMessage(err);
       assert.match(text,expected);
       assert.ok(!text.includes(secret));

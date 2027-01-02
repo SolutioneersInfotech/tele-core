@@ -5,15 +5,20 @@ const trimmed = value => typeof value === 'string' ? value.trim() : value;
 const invalid = message => { throw failure(400,'invalid_provider',message); };
 
 // Never return a carrier body, request URL or exception text to a tenant.
-class ExotelDialError extends Error {}
+class ExotelDialError extends Error {
+  constructor(message, ambiguous = true) {
+    super(message);
+    this.ambiguous = ambiguous;
+  }
+}
 const checkHistory = 'Check Exotel call history before retrying to avoid duplicate calls.';
 
 function rejection(status, payload) {
   const detail = payload?.RestException ?? payload?.Error ?? payload?.error ?? payload;
   const code = detail?.Code ?? detail?.code;
-  const suffix = /^(?:[0-9]{3,6})$/.test(String(code)) ? ', code '+code : '';
+  const suffix = ['string','number'].includes(typeof code) && /^(?:[0-9]{3,6})$/.test(String(code)) ? ', code '+code : '';
   const label = 'Exotel (HTTP '+status+suffix+'). ';
-  if (status >= 500 || status === 408) return new ExotelDialError(label+'Call unconfirmed. '+checkHistory);
+  if (!(status >= 400 && status < 500) || status === 408) return new ExotelDialError(label+'Call unconfirmed. '+checkHistory);
   const reason = String(detail?.Message ?? detail?.message ?? '').slice(0,1024);
   let hint;
   if (status === 401) hint = 'Check the API key, token and Exotel region.';
@@ -30,7 +35,7 @@ function rejection(status, payload) {
   else if (status === 403) hint = 'Check outbound API permissions, KYC and trial destination verification.';
   else if (status === 404) hint = 'Check the account region, SID and flow ID.';
   else hint = 'Check the outbound ExoPhone, destination permissions and App Bazaar flow ID.';
-  return new ExotelDialError(label+hint);
+  return new ExotelDialError(label+hint, false);
 }
 
 async function sendExotelDial(url, opts, request) {
