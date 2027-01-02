@@ -121,3 +121,31 @@ test('HTTP upgrade delivers only authenticated audio and rejects a second stream
   first.send(JSON.stringify({event:'stop',stream_sid:'test_stream'}));
   await once(first,'close');
 });
+
+test('Singapore dialing gives actionable redacted errors without redialing',async()=>{
+  const secret='PRIVATE-1234567890';
+  for (const [status,message,expected] of [
+    [400,'Invalid CallerId',/ExoPhone/],[403,'trial account',/KYC/],
+    [400,'invalid flow',/App Bazaar/],[401,'',/API key/],[429,'',/limit/],
+    [500,'',/duplicate/],[408,'',/duplicate/],[200,'',/call ID/],
+    [0,'',/timed out/],[400,'bad data',/HTTP 400, code 12345/]
+  ]) {
+    let calls=0;
+    await assert.rejects(exotel.dial(null,{credentials:{...c,region:'sg'},id:'vs_1',
+      publicBase:'https://voice.example',timeLimit:60,to:'+919000000000'},async(url,opts)=>{
+      calls++;
+      assert.equal(url,'https://api.exotel.com/v1/Accounts/account/Calls/connect.json');
+      assert.equal(opts.body.get('From'),'+919000000000');
+      assert.equal(opts.body.get('CallerId'),c.from);
+      if (!status) throw new DOMException(secret,'TimeoutError');
+      return Response.json({RestException:{Code:12345,Message:message+' '+secret}},{status});
+    }),err=>{
+      const text=exotel.failureMessage(err);
+      assert.match(text,expected);
+      assert.ok(!text.includes(secret));
+      return true;
+    });
+    assert.equal(calls,1);
+  }
+  assert.ok(!exotel.failureMessage(new Error(secret)).includes(secret));
+});
