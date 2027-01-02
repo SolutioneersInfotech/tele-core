@@ -4,6 +4,59 @@ const validId = value => typeof value === 'string' && /^[\w-]{1,100}$/.test(valu
 const trimmed = value => typeof value === 'string' ? value.trim() : value;
 const invalid = message => { throw failure(400,'invalid_provider',message); };
 
+// Never return a carrier body, request URL or exception text to a tenant.
+class ExotelDialError extends Error {
+  constructor(message, ambiguous = true) {
+    super(message);
+    this.ambiguous = ambiguous;
+  }
+}
+const checkHistory = 'Check Exotel call history before retrying to avoid duplicate calls.';
+
+function rejection(status, payload) {
+  const detail = payload?.RestException ?? payload?.Error ?? payload?.error ?? payload;
+  const code = detail?.Code ?? detail?.code;
+  const suffix = ['string','number'].includes(typeof code) && /^(?:[0-9]{3,6})$/.test(String(code)) ? ', code '+code : '';
+  const label = 'Exotel (HTTP '+status+suffix+'). ';
+  if (!(status >= 400 && status < 500) || status === 408) return new ExotelDialError(label+'Call unconfirmed. '+checkHistory);
+  const reason = String(detail?.Message ?? detail?.message ?? '').slice(0,1024);
+  let hint;
+  if (status === 401) hint = 'Check the API key, token and Exotel region.';
+  else if (status === 429) hint = 'Call limit reached. Check rate and concurrency limits.';
+  else if (/kyc|unverified|not verified|verified user|trial account/i.test(reason))
+    hint = 'Check KYC and verify the destination user in your Exotel trial account.';
+  else if (/caller[ _-]?id|exophone|virtual number/i.test(reason))
+    hint = 'Check that the ExoPhone is approved for outbound calls on this account.';
+  else if (/dnd|do not disturb|ndnc/i.test(reason))
+    hint = 'Destination restricted. Check DND and consent rules before calling.';
+  else if (/balance|insufficient credit/i.test(reason)) hint = 'Check your Exotel credit balance.';
+  else if (/statuscallback|callback url/i.test(reason)) hint = 'Check the public HTTPS callback address.';
+  else if (/flow|applet|exoml|app id/i.test(reason)) hint = 'Check the saved App Bazaar flow ID and Voicebot access.';
+  else if (status === 403) hint = 'Check outbound API permissions, KYC and trial destination verification.';
+  else if (status === 404) hint = 'Check the account region, SID and flow ID.';
+  else hint = 'Check the outbound ExoPhone, destination permissions and App Bazaar flow ID.';
+  return new ExotelDialError(label+hint, false);
+}
+
+async function sendExotelDial(url, opts, request) {
+  try {
+    const response = await request(url, opts);
+    let payload;
+    try { payload = await response.json(); }
+    catch (err) { if (response.ok || opts.signal.aborted) throw err; }
+    if (!response.ok) throw rejection(response.status, payload);
+    if (!validId(payload?.Call?.Sid)) {
+      throw new ExotelDialError('Exotel returned no usable call ID. '+checkHistory);
+    }
+    return payload;
+  } catch (err) {
+    if (err instanceof ExotelDialError) throw err;
+    const reason = opts.signal.aborted || err?.name === 'TimeoutError' ? 'Exotel timed out.'
+      : err instanceof SyntaxError ? 'Exotel returned an unreadable response.' : 'Exotel connection interrupted.';
+    throw new ExotelDialError(reason+' '+checkHistory);
+  }
+}
+
 async function api(c,path,data,request=fetch) {
   const root = {
     exotel: 'https://api.' + (c.region === 'in' ? 'in.' : '') + 'exotel.com/v1/Accounts/',
@@ -20,7 +73,12 @@ async function api(c,path,data,request=fetch) {
       opts.body=JSON.stringify(data);
     }
   }
-  const response=await request(root+c.accountSid+'/'+path,opts);
+  const url=root+c.accountSid+'/'+path;
+  if (c.provider==='exotel' && data) {
+    headers.Accept='application/json';
+    return sendExotelDial(url,opts,request);
+  }
+  const response=await request(url,opts);
   if (!response.ok) throw new Error('Carrier rejected request');
   return response.json();
 }
@@ -71,7 +129,7 @@ function carrier(provider) {
       if (!validId(providerCallSid)) throw Error();
       return {providerCallSid,from:c.from,status:'initiated'};
     },
-    failureMessage:()=> 'Call unconfirmed. Check provider logs and destination permissions before switching or retrying.',
+    failureMessage:err=> ex && err instanceof ExotelDialError ? err.message : 'Call unconfirmed. Check provider logs and destination permissions before switching or retrying.',
   };
 }
 
